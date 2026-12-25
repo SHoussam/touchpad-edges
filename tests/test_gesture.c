@@ -5,6 +5,7 @@
 
 struct mock_ctx {
     size_t forwarded_events;
+    bool saw_finger_resync;
     int vol_calls, last_vol;
     bool last_unmute;
     int bright_calls, last_bright;
@@ -13,8 +14,13 @@ struct mock_ctx {
 };
 
 static void mock_forward(const struct input_event *evs, size_t count, void *ctx) {
-    (void)evs;
-    ((struct mock_ctx *)ctx)->forwarded_events += count;
+    struct mock_ctx *m = (struct mock_ctx *)ctx;
+    m->forwarded_events += count;
+    for (size_t i = 0; i < count; i++) {
+        if (evs[i].type == EV_ABS && evs[i].code == ABS_MT_TOOL_TYPE && evs[i].value == MT_TOOL_FINGER) {
+            m->saw_finger_resync = true;
+        }
+    }
 }
 static void mock_vol(int pct, bool unmute, int64_t t, void *ctx) {
     (void)t;
@@ -131,18 +137,46 @@ int main(void) {
     assert(st.mode == TP_MODE_IDLE);
     assert(m.forwarded_events > before);
 
-    /* 8. 50,000-frame fuzz stress test under ASan/UBSan */
+    /* 8. Regression: Palm -> Swallowed edge slide -> Center finger MUST resync MT_TOOL_FINGER */
+    memset(&m, 0, sizeof(m));
+    send_ev(&st, EV_ABS, ABS_MT_SLOT, 0, 3500);
+    send_ev(&st, EV_ABS, ABS_MT_TRACKING_ID, 20, 3500);
+    send_ev(&st, EV_ABS, ABS_MT_TOOL_TYPE, MT_TOOL_PALM, 3500);
+    send_ev(&st, EV_ABS, ABS_MT_POSITION_X, 1900, 3500);
+    send_ev(&st, EV_ABS, ABS_MT_POSITION_Y, 1200, 3500);
+    send_ev(&st, EV_KEY, BTN_TOUCH, 1, 3500);
+    send_ev(&st, EV_SYN, SYN_REPORT, 0, 3500);
+    touch_up(&st, 0, 3520);
+
+    /* Edge slide swallows the hardware transition from PALM -> FINGER */
+    send_ev(&st, EV_ABS, ABS_MT_SLOT, 0, 3600);
+    send_ev(&st, EV_ABS, ABS_MT_TRACKING_ID, 21, 3600);
+    send_ev(&st, EV_ABS, ABS_MT_TOOL_TYPE, MT_TOOL_FINGER, 3600);
+    send_ev(&st, EV_ABS, ABS_MT_POSITION_X, 3700, 3600);
+    send_ev(&st, EV_ABS, ABS_MT_POSITION_Y, 1800, 3600);
+    send_ev(&st, EV_KEY, BTN_TOUCH, 1, 3600);
+    send_ev(&st, EV_SYN, SYN_REPORT, 0, 3600);
+    touch_move(&st, 0, 3700, 1500, 3620);
+    touch_up(&st, 0, 3640);
+
+    /* Next center touch sends NO ABS_MT_TOOL_TYPE (hardware thinks it's already FINGER) */
+    m.saw_finger_resync = false;
+    touch_down(&st, 0, 22, 1900, 1200, 3700);
+    touch_up(&st, 0, 3720);
+    assert(m.saw_finger_resync == true);
+
+    /* 9. 40,000-frame fuzz stress test under ASan/UBSan */
     int64_t t = 4000;
     for (int i = 0; i < 10000; i++) {
         int x = (i * 997) % 3865;
         int y = (i * 613) % 2348;
-        touch_down(&st, 0, 10 + i, x, y, t); t += 10;
+        touch_down(&st, 0, 100 + i, x, y, t); t += 10;
         touch_move(&st, 0, (x + 120) % 3865, (y + 200) % 2348, t); t += 16;
         touch_move(&st, 0, x, (y + 400) % 2348, t); t += 16;
         touch_up(&st, 0, t); t += 20;
     }
     assert(st.mode == TP_MODE_IDLE);
 
-    printf("ALL 8 GESTURE TESTS + 40,000-FRAME ASAN/UBSAN STRESS PASSED!\n");
+    printf("ALL 9 GESTURE TESTS + 40,000-FRAME ASAN/UBSAN STRESS PASSED!\n");
     return 0;
 }

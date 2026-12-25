@@ -103,11 +103,66 @@ static void emit_events(struct tp_state *st, const struct input_event *evs, size
     }
 }
 
-static void flush_pending(struct tp_state *st) {
-    if (st->pending_len > 0) {
+/*
+ * After any swallowed touch (edge slide or hot-corner tap), uinput's kernel
+ * MT state (ABS_MT_SLOT, ABS_MT_TOOL_TYPE, X, Y) may be stale compared to
+ * the physical touchpad (e.g., stuck on MT_TOOL_PALM after a palm->edge->finger
+ * sequence). Re-sync active slots inside the touch-begin SYN_REPORT frame.
+ */
+static void emit_synced_stream(struct tp_state *st, bool include_pending) {
+    if (!st->uinput_desynced) {
+        if (include_pending && st->pending_len > 0) {
+            emit_events(st, st->pending, st->pending_len);
+            st->pending_len = 0;
+        }
+        emit_events(st, st->frame, st->frame_len);
+        return;
+    }
+
+    /* 1. Restore the slot selector that was active before the first forwarded event */
+    int start_slot = (include_pending && st->pending_len > 0)
+                         ? st->pending_start_slot
+                         : st->frame_start_slot;
+    struct input_event slot_ev = {
+        .type = EV_ABS, .code = ABS_MT_SLOT, .value = start_slot
+    };
+    emit_events(st, &slot_ev, 1);
+
+    /* 2. Forward any buffered pending frames first */
+    if (include_pending && st->pending_len > 0) {
         emit_events(st, st->pending, st->pending_len);
         st->pending_len = 0;
     }
+
+    /* 3. Forward current frame up to (but excluding) trailing SYN_REPORT */
+    size_t body_len = st->frame_len;
+    bool has_syn = (body_len > 0 &&
+                    st->frame[body_len - 1].type == EV_SYN &&
+                    st->frame[body_len - 1].code == SYN_REPORT);
+    if (has_syn) body_len--;
+    if (body_len > 0) {
+        emit_events(st, st->frame, body_len);
+    }
+
+    /* 4. Inject ground-truth tool type & coords for every active slot before SYN_REPORT */
+    struct input_event sync_buf[TP_MAX_SLOTS * 4 + 2];
+    size_t n = 0;
+    for (int i = 0; i < TP_MAX_SLOTS; i++) {
+        if (!st->slot_active[i]) continue;
+        sync_buf[n++] = (struct input_event){ .type = EV_ABS, .code = ABS_MT_SLOT, .value = i };
+        sync_buf[n++] = (struct input_event){
+            .type = EV_ABS, .code = ABS_MT_TOOL_TYPE,
+            .value = st->slot_palm[i] ? MT_TOOL_PALM : MT_TOOL_FINGER
+        };
+        sync_buf[n++] = (struct input_event){ .type = EV_ABS, .code = ABS_MT_POSITION_X, .value = st->slot_x[i] };
+        sync_buf[n++] = (struct input_event){ .type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = st->slot_y[i] };
+    }
+    sync_buf[n++] = (struct input_event){ .type = EV_ABS, .code = ABS_MT_SLOT, .value = st->cur_slot };
+    if (has_syn) {
+        sync_buf[n++] = st->frame[st->frame_len - 1];
+    }
+    emit_events(st, sync_buf, n);
+    st->uinput_desynced = false;
 }
 
 static bool append_frame_to_pending(struct tp_state *st) {
@@ -145,6 +200,9 @@ static void handle_syn_dropped(struct tp_state *st) {
         st->slot_palm[i] = false;
     }
     st->cur_slot = 0;
+    st->frame_start_slot = 0;
+    st->pending_start_slot = 0;
+    st->uinput_desynced = true;
     st->primary_slot = -1;
     st->btn_left = false;
     st->frame_len = 0;
@@ -182,12 +240,12 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
     switch (st->mode) {
     case TP_MODE_IDLE: {
         if (active == 0) {
-            emit_events(st, st->frame, st->frame_len);
+            emit_synced_stream(st, false);
             break;
         }
         if (active > 1 || st->btn_left || any_palm || first_slot < 0) {
             st->mode = TP_MODE_PASSTHROUGH;
-            emit_events(st, st->frame, st->frame_len);
+            emit_synced_stream(st, false);
             break;
         }
 
@@ -197,7 +255,7 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
 
         if (z == TP_ZONE_CENTER) {
             st->mode = TP_MODE_PASSTHROUGH;
-            emit_events(st, st->frame, st->frame_len);
+            emit_synced_stream(st, false);
         } else {
             st->mode = TP_MODE_PENDING;
             st->primary_slot = first_slot;
@@ -206,9 +264,10 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
             st->start_y = y;
             st->start_ms = t_ms;
             st->pending_len = 0;
+            st->pending_start_slot = st->frame_start_slot;
             if (!append_frame_to_pending(st)) {
                 st->mode = TP_MODE_PASSTHROUGH;
-                emit_events(st, st->frame, st->frame_len);
+                emit_synced_stream(st, false);
             }
         }
         break;
@@ -216,8 +275,7 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
 
     case TP_MODE_PENDING: {
         if (active > 1 || st->btn_left || any_palm) {
-            flush_pending(st);
-            emit_events(st, st->frame, st->frame_len);
+            emit_synced_stream(st, true);
             st->mode = (active == 0 && !st->btn_left) ? TP_MODE_IDLE : TP_MODE_PASSTHROUGH;
             break;
         }
@@ -233,15 +291,16 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
                                  abs(dy) <= TP_TAP_MAX_MOVE);
             if (is_quick_tap && st->start_zone == TP_ZONE_TOP_LEFT) {
                 st->pending_len = 0;
+                st->uinput_desynced = true;
                 if (st->debug) fprintf(stderr, "[touchpad-edges] tap -> PLAY/PAUSE\n");
                 if (st->cb.play_pause) st->cb.play_pause(t_ms, st->cb.ctx);
             } else if (is_quick_tap && st->start_zone == TP_ZONE_TOP_RIGHT) {
                 st->pending_len = 0;
+                st->uinput_desynced = true;
                 if (st->debug) fprintf(stderr, "[touchpad-edges] tap -> MUTE\n");
                 if (st->cb.toggle_mute) st->cb.toggle_mute(t_ms, st->cb.ctx);
             } else {
-                flush_pending(st);
-                emit_events(st, st->frame, st->frame_len);
+                emit_synced_stream(st, true);
             }
             st->mode = TP_MODE_IDLE;
             break;
@@ -267,8 +326,7 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
                               st->start_zone != TP_ZONE_TOP_RIGHT);
 
         if (inward || dwell_timeout || !append_frame_to_pending(st)) {
-            flush_pending(st);
-            emit_events(st, st->frame, st->frame_len);
+            emit_synced_stream(st, true);
             st->mode = TP_MODE_PASSTHROUGH;
             break;
         }
@@ -277,6 +335,7 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
         if ((st->start_zone == TP_ZONE_RIGHT_EDGE || st->start_zone == TP_ZONE_TOP_RIGHT) &&
             ady >= TP_SLIDE_START_Y && ady * 100 >= adx * 110) {
             st->pending_len = 0;
+            st->uinput_desynced = true;
             st->mode = TP_MODE_VOL_SLIDE;
             st->smooth_y = (double)cur_y;
             st->last_sent_pct = -1;
@@ -292,6 +351,7 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
         if ((st->start_zone == TP_ZONE_LEFT_EDGE || st->start_zone == TP_ZONE_TOP_LEFT) &&
             ady >= TP_SLIDE_START_Y && ady * 100 >= adx * 110) {
             st->pending_len = 0;
+            st->uinput_desynced = true;
             st->mode = TP_MODE_BRIGHT_SLIDE;
             st->smooth_y = (double)cur_y;
             st->last_sent_pct = -1;
@@ -306,6 +366,7 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
 
     case TP_MODE_VOL_SLIDE:
     case TP_MODE_BRIGHT_SLIDE: {
+        st->uinput_desynced = true;
         if (active == 0) {
             tp_flush_slider(st, t_ms, true);
             st->mode = TP_MODE_IDLE;
@@ -345,6 +406,10 @@ void tp_process_event(struct tp_state *st, const struct input_event *ev, int64_t
     if (ev->type == EV_SYN && ev->code == SYN_DROPPED) {
         handle_syn_dropped(st);
         return;
+    }
+
+    if (st->frame_len == 0) {
+        st->frame_start_slot = st->cur_slot;
     }
 
     tp_track_mt_event(st, ev);

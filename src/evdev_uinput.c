@@ -141,6 +141,7 @@ int evdev_create_uinput_clone(int src_fd) {
                 memset(&aset, 0, sizeof(aset));
                 aset.code = (uint16_t)a;
                 aset.absinfo = ai;
+                aset.absinfo.value = 0; /* Never inherit stale MT_TOOL_PALM or old coords */
                 if (ioctl(ufd, UI_ABS_SETUP, &aset) < 0) perror("UI_ABS_SETUP");
             }
         }

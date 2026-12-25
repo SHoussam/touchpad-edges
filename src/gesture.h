@@ -38,6 +38,9 @@ struct tp_state {
     double rail_top, rail_bot;
 
     int cur_slot;
+    int frame_start_slot;
+    int pending_start_slot;
+    bool uinput_desynced;
     bool slot_active[TP_MAX_SLOTS];
     bool slot_palm[TP_MAX_SLOTS];
     int slot_x[TP_MAX_SLOTS];
