@@ -1,0 +1,12 @@
+# Build artifacts
+touchpad-edges
+*.o
+tests/test_gesture
+*.d
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+*~
+compile_commands.json

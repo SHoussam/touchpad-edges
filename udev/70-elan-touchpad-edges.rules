@@ -1,0 +1,5 @@
+# Grant active local session user read/write access ONLY to the physical ELAN I2C touchpad (never keyboards).
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/bustype}=="0018", ATTRS{id/vendor}=="04f3", ATTRS{id/product}=="3215", ATTRS{name}=="ELAN0524:00 04F3:3215 Touchpad", TAG+="uaccess"
+
+# Mark the virtual passthrough touchpad (BUS_VIRTUAL = 0006) as internal so libinput preserves disable-while-typing.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/bustype}=="0006", ATTRS{id/vendor}=="04f3", ATTRS{id/product}=="3215", ATTRS{name}=="ELAN0524:00 04F3:3215 Touchpad", ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="internal"

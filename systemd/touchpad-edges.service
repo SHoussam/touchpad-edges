@@ -1,0 +1,17 @@
+[Unit]
+Description=ELAN Touchpad Edge Sliders & Hot Corners (zero-fork native C daemon)
+After=graphical-session.target pipewire-pulse.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/touchpad-edges
+Restart=on-failure
+RestartSec=2
+# Memory leak guardrail only (no CPUQuota throttling freezes; zero-fork daemon idles at 0.0% CPU)
+MemoryHigh=32M
+MemoryMax=48M
+OOMPolicy=kill
+
+[Install]
+WantedBy=graphical-session.target
