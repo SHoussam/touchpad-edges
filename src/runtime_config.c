@@ -98,6 +98,10 @@ static bool parse_int_range(const char *val, int min_v, int max_v, int *out) {
 }
 
 static bool parse_u16_hex(const char *val, uint16_t *out) {
+    if (strcasecmp(val, "auto") == 0) {
+        *out = 0;
+        return true;
+    }
     errno = 0;
     char *end = NULL;
     unsigned long v = strtoul(val, &end, 0);
@@ -207,7 +211,10 @@ static void apply_kv(struct tp_config *cfg, const char *path, int lineno,
     } else if (strcmp(key, "device_product") == 0) {
         ok = parse_u16_hex(val, &cfg->device_product);
     } else if (strcmp(key, "device_name_substr") == 0) {
-        if (val[0] != '\0' && strlen(val) < sizeof(cfg->device_substr)) {
+        if (strcasecmp(val, "auto") == 0 || val[0] == '\0') {
+            cfg->device_substr[0] = '\0';
+            ok = true;
+        } else if (strlen(val) < sizeof(cfg->device_substr)) {
             snprintf(cfg->device_substr, sizeof(cfg->device_substr), "%s", val);
             ok = true;
         }
@@ -322,8 +329,10 @@ void tp_config_print(const struct tp_config *cfg, const char *source_path) {
     printf("smoothing_alpha         = %.2f\n", cfg->ema_alpha);
     printf("update_interval_ms      = %d\n", cfg->update_min_ms);
     printf("\n[hardware]\n");
-    printf("device_vendor      = 0x%04x\n", cfg->device_vendor);
-    printf("device_product     = 0x%04x\n", cfg->device_product);
-    printf("device_name_substr = %s\n", cfg->device_substr);
+    if (cfg->device_vendor == 0) printf("device_vendor      = auto\n");
+    else                         printf("device_vendor      = 0x%04x\n", cfg->device_vendor);
+    if (cfg->device_product == 0) printf("device_product     = auto\n");
+    else                          printf("device_product     = 0x%04x\n", cfg->device_product);
+    printf("device_name_substr = %s\n", cfg->device_substr[0] ? cfg->device_substr : "auto");
     printf("backlight_device   = %s\n", cfg->backlight_dev);
 }

@@ -3,8 +3,11 @@
 #include "config.h"
 #include "osd.h"
 
+#include <dirent.h>
 #include <poll.h>
 #include <stdio.h>
+#include <string.h>
+#include <strings.h>
 #include <systemd/sd-bus.h>
 
 struct bright_ctrl {
@@ -28,11 +31,44 @@ static void drop_bus(void) {
     }
 }
 
+static void detect_backlight_device(char *out, size_t out_sz) {
+    out[0] = '\0';
+    DIR *dir = opendir("/sys/class/backlight");
+    if (!dir) return;
+
+    struct dirent *ent;
+    int best_rank = -1;
+    while ((ent = readdir(dir)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
+        if (strlen(ent->d_name) >= out_sz) continue;
+
+        /* Prefer native GPU/panel backlights over generic ACPI fallbacks */
+        int rank = 1;
+        if (strncmp(ent->d_name, "intel_backlight", 15) == 0 ||
+            strncmp(ent->d_name, "amdgpu_bl", 9) == 0 ||
+            strncmp(ent->d_name, "apple", 5) == 0) {
+            rank = 3;
+        } else if (strncmp(ent->d_name, "nvidia", 6) == 0 ||
+                   strncmp(ent->d_name, "radeon", 6) == 0) {
+            rank = 2;
+        }
+
+        if (rank > best_rank) {
+            best_rank = rank;
+            snprintf(out, out_sz, "%s", ent->d_name);
+        }
+    }
+    closedir(dir);
+}
+
 bool bright_init(const char *backlight_dev) {
-    if (backlight_dev && backlight_dev[0]) {
+    if (backlight_dev && backlight_dev[0] && strcasecmp(backlight_dev, "auto") != 0) {
         snprintf(g_bright.dev_name, sizeof(g_bright.dev_name), "%s", backlight_dev);
     } else {
-        snprintf(g_bright.dev_name, sizeof(g_bright.dev_name), "%s", TP_BACKLIGHT_DEV);
+        detect_backlight_device(g_bright.dev_name, sizeof(g_bright.dev_name));
+        if (!g_bright.dev_name[0]) {
+            snprintf(g_bright.dev_name, sizeof(g_bright.dev_name), "intel_backlight");
+        }
     }
 
     char sys_path[128];

@@ -3,15 +3,13 @@
 
 #include <linux/input.h>
 
-/* Physical target device (I2C ELAN Precision Touchpad, never virtual clones) */
-#define TP_TARGET_BUSTYPE    BUS_I2C
-#define TP_TARGET_VENDOR     0x04f3
-#define TP_TARGET_PRODUCT    0x3215
-#define TP_TARGET_SUBSTR     "Touchpad"
+/* Physical target device (0x0000 = auto-detect any non-virtual multitouch touchpad) */
+#define TP_TARGET_VENDOR     0x0000
+#define TP_TARGET_PRODUCT    0x0000
+#define TP_TARGET_SUBSTR     ""
 
-/* Backlight sysfs device */
-#define TP_BACKLIGHT_DEV     "intel_backlight"
-#define TP_BACKLIGHT_MAX_SYS "/sys/class/backlight/intel_backlight/max_brightness"
+/* Backlight sysfs device ("auto" = auto-detect under /sys/class/backlight/) */
+#define TP_BACKLIGHT_DEV     "auto"
 
 /* Multi-touch buffer limits (fixed stack/struct storage, zero malloc) */
 #define TP_MAX_SLOTS         10

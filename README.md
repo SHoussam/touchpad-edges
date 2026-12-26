@@ -85,6 +85,9 @@ Measured directly on the live `systemd --user` service (`touchpad-edges.service`
 
 ```text
 touchpad-edges/
+├── omarchy-plugin/
+│   └── io.github.shoussam.touchpad-edges/  # Native Omarchy shell bar widget & live popup control center
+├── install.sh                       # One-command installer (daemon + udev + systemd + Omarchy plugin)
 ├── config/
 │   └── config.conf                  # Well-documented default runtime config (installed to ~/.config/)
 ├── config.h                         # Compile-time fallback defaults
@@ -117,7 +120,17 @@ touchpad-edges/
 
 ---
 
-## Build, Verify & Install
+## Quick Install (Daemon + Universal udev + Omarchy Plugin)
+
+Works out of the box on **any Linux laptop** with a multitouch touchpad and `/sys/class/backlight/` (`auto` hardware detection):
+
+```bash
+git clone https://github.com/SHoussam/touchpad-edges.git
+cd touchpad-edges
+./install.sh
+```
+
+Or build and verify manually:
 
 ```bash
 make analyze   # GCC -fanalyzer + -Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion
@@ -125,16 +138,27 @@ make test      # 13 unit/config/regression tests + 40,000-frame stress test unde
 make install   # Installs binary, systemd unit, and default ~/.config/touchpad-edges/config.conf (if missing)
 ```
 
-### One-Time udev Permission Setup
+### Manual udev Permission Setup
 
-The included rule is numbered **`70-`** (before systemd's `73-seat-late.rules`) so `uaccess` applies automatically without adding your user to the `input` group (keeping keyboards protected). It also tags the `BUS_VIRTUAL` clone as `ID_INPUT_TOUCHPAD_INTEGRATION="internal"` so `libinput` preserves `disable_while_typing`:
+The universal rule is numbered **`70-`** (before systemd's `73-seat-late.rules`) so `uaccess` applies automatically to any physical touchpad without adding your user to the `input` group (keeping keyboards protected). It also tags the `BUS_VIRTUAL` clone as `ID_INPUT_TOUCHPAD_INTEGRATION="internal"` so `libinput` preserves `disable_while_typing`:
 
 ```bash
-sudo cp udev/70-elan-touchpad-edges.rules /etc/udev/rules.d/
+sudo cp udev/70-touchpad-edges.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=input
 systemctl --user enable --now touchpad-edges.service
 ```
+
+### Omarchy Shell Plugin (`io.github.shoussam.touchpad-edges`)
+
+`install.sh` automatically installs the native QML bar widget and popup control center into `~/.config/omarchy/plugins/io.github.shoussam.touchpad-edges`:
+
+- **Left-click**: Opens the live popup card with a mini zone diagram, master on/off switch, per-zone & OSD toggles (instant `SIGHUP` hot-reload), and Compact / Balanced / Wide edge-strip presets.
+- **Right-click**: Quickly pauses or resumes `touchpad-edges.service`.
+- **Add to your bar**:
+  ```bash
+  omarchy bar put io.github.shoussam.touchpad-edges --section right
+  ```
 
 > **Note for Hyprland device-scoped bindings**: When `touchpad-edges` creates its virtual clone, Hyprland may register it with a `-1` suffix (e.g., `elan0524:00-04f3:3215-touchpad-1`). Include both names in any device-scoped Hyprland binds.
 

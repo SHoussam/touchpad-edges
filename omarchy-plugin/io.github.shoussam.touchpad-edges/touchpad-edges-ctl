@@ -1,0 +1,147 @@
+#!/bin/bash
+# Safe, allowlisted control helper for the Touchpad Edges Omarchy shell plugin.
+# Reads/updates ~/.config/touchpad-edges/config.conf atomically and hot-reloads via SIGHUP.
+
+set -euo pipefail
+
+CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/touchpad-edges"
+CFG_FILE="$CFG_DIR/config.conf"
+SERVICE="touchpad-edges.service"
+BIN_PATH="$HOME/.local/bin/touchpad-edges"
+INSTALL_CMD='git clone https://github.com/SHoussam/touchpad-edges.git && cd touchpad-edges && ./install.sh'
+
+is_installed() {
+  [[ -x "$BIN_PATH" ]] || command -v touchpad-edges >/dev/null 2>&1
+}
+
+read_key() {
+  local key="$1" def="$2" val=""
+  if [[ -f "$CFG_FILE" ]]; then
+    val="$(awk -F'=' -v k="$key" '
+      {
+        sub(/[#;].*/, "")
+        gsub(/^[ \t]+|[ \t]+$/, "", $1)
+        if ($1 == k) {
+          v = $2
+          gsub(/^[ \t]+|[ \t]+$/, "", v)
+          out = v
+        }
+      }
+      END { print out }
+    ' "$CFG_FILE" 2>/dev/null || true)"
+  fi
+  printf '%s' "${val:-$def}"
+}
+
+ensure_config_file() {
+  mkdir -p "$CFG_DIR"
+  if [[ ! -f "$CFG_FILE" ]]; then
+    cat >"$CFG_FILE" <<'EOF'
+[modules]
+enable_right_edge = true
+enable_left_edge  = true
+enable_top_left   = true
+enable_top_right  = true
+enable_osd        = true
+
+[geometry]
+side_edge_width = 0.140
+EOF
+  fi
+}
+
+update_key() {
+  local key="$1" val="$2"
+  ensure_config_file
+  local tmp
+  tmp="$(mktemp "$CFG_DIR/.config.XXXXXX")"
+  awk -F'=' -v k="$key" -v v="$val" '
+    BEGIN { found = 0 }
+    {
+      raw = $0
+      stripped = $0
+      sub(/[#;].*/, "", stripped)
+      n = split(stripped, parts, "=")
+      lhs = parts[1]
+      gsub(/^[ \t]+|[ \t]+$/, "", lhs)
+      if (n >= 2 && lhs == k) {
+        print k " = " v
+        found = 1
+      } else {
+        print raw
+      }
+    }
+    END {
+      if (!found) print k " = " v
+    }
+  ' "$CFG_FILE" >"$tmp"
+  mv -f "$tmp" "$CFG_FILE"
+}
+
+cmd="${1:-status}"
+case "$cmd" in
+  status)
+    installed=0
+    running=0
+    if is_installed; then
+      installed=1
+      if systemctl --user is-active --quiet "$SERVICE" 2>/dev/null; then
+        running=1
+      fi
+    fi
+    printf 'installed=%d\n' "$installed"
+    printf 'running=%d\n' "$running"
+    printf 'enable_right_edge=%s\n' "$(read_key enable_right_edge true)"
+    printf 'enable_left_edge=%s\n' "$(read_key enable_left_edge true)"
+    printf 'enable_top_left=%s\n' "$(read_key enable_top_left true)"
+    printf 'enable_top_right=%s\n' "$(read_key enable_top_right true)"
+    printf 'enable_osd=%s\n' "$(read_key enable_osd true)"
+    printf 'side_edge_width=%s\n' "$(read_key side_edge_width 0.140)"
+    ;;
+
+  service)
+    action="${2:-toggle}"
+    case "$action" in
+      start)  systemctl --user start "$SERVICE" ;;
+      stop)   systemctl --user stop "$SERVICE" ;;
+      toggle)
+        if systemctl --user is-active --quiet "$SERVICE" 2>/dev/null; then
+          systemctl --user stop "$SERVICE"
+        else
+          systemctl --user start "$SERVICE"
+        fi
+        ;;
+      *) exit 1 ;;
+    esac
+    ;;
+
+  set)
+    key="${2:-}"
+    val="${3:-}"
+    case "$key" in
+      enable_right_edge|enable_left_edge|enable_top_left|enable_top_right|enable_osd)
+        [[ "$val" == "true" || "$val" == "false" ]] || exit 1
+        ;;
+      side_edge_width)
+        [[ "$val" =~ ^0\.[0-9]{2,3}$ ]] || exit 1
+        ;;
+      *)
+        exit 1
+        ;;
+    esac
+    update_key "$key" "$val"
+    if systemctl --user is-active --quiet "$SERVICE" 2>/dev/null; then
+      systemctl --user reload "$SERVICE" || true
+    fi
+    ;;
+
+  copy-install)
+    if command -v wl-copy >/dev/null 2>&1; then
+      printf '%s' "$INSTALL_CMD" | wl-copy
+    fi
+    ;;
+
+  *)
+    exit 1
+    ;;
+esac

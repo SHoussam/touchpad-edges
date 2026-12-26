@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.shoussam.touchpad-edges",
+  "name": "Touchpad Edges",
+  "version": "1.1.0",
+  "author": "Houssam Salek",
+  "license": "MIT",
+  "homepage": "https://github.com/SHoussam/touchpad-edges",
+  "preview": "preview.png",
+  "description": "Live control center for Touchpad Edges: toggle edge volume/brightness sliders, hot-corner taps, OSD feedback, and edge width with zero-restart SIGHUP reload.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Touchpad Edges",
+    "description": "Toggle touchpad edge sliders, hot-corner taps, and service state live from the bar.",
+    "category": "Tools",
+    "aliases": [
+      "touchpad",
+      "trackpad",
+      "edges",
+      "gestures",
+      "volume",
+      "brightness"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

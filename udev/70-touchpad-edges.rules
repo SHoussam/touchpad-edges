@@ -1,0 +1,5 @@
+# Grant active local session user read/write access ONLY to physical touchpads (never keyboards).
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", ATTRS{id/bustype}!="0006", TAG+="uaccess"
+
+# Mark the virtual passthrough touchpad (BUS_VIRTUAL = 0006) as internal so libinput preserves disable-while-typing.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", ATTRS{id/bustype}=="0006", ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="internal"

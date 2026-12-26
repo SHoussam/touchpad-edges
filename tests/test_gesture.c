@@ -216,7 +216,8 @@ int main(void) {
     assert(file_cfg.left_edge_action == TP_EDGE_BRIGHTNESS);
     assert(file_cfg.top_left_action == TP_CORNER_PLAY_PAUSE);
     assert(file_cfg.top_right_action == TP_CORNER_MUTE);
-    assert(file_cfg.device_vendor == 0x04f3 && file_cfg.device_product == 0x3215);
+    assert(file_cfg.device_vendor == 0 && file_cfg.device_product == 0);
+    assert(strcmp(file_cfg.backlight_dev, "auto") == 0);
 
     /* 13. 40,000-frame fuzz stress test under ASan/UBSan */
     tp_state_apply_config(&st, &file_cfg);

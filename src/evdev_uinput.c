@@ -59,17 +59,26 @@ int evdev_find_touchpad(uint16_t vendor, uint16_t product, const char *name_subs
         struct input_id id;
         char name[256] = {0};
         unsigned long abs_bits[(ABS_MAX / BITS_PER_LONG) + 1] = {0};
+        unsigned long key_bits[(KEY_MAX / BITS_PER_LONG) + 1] = {0};
+        unsigned long prop_bits[(INPUT_PROP_MAX / BITS_PER_LONG) + 1] = {0};
 
         bool match = false;
         if (ioctl(fd, EVIOCGID, &id) == 0 &&
             ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0 &&
-            ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs_bits)), abs_bits) >= 0) {
-            if (id.bustype == TP_TARGET_BUSTYPE &&
-                id.vendor == vendor &&
-                id.product == product &&
-                (!name_substr || !name_substr[0] || strstr(name, name_substr) != NULL) &&
+            ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs_bits)), abs_bits) >= 0 &&
+            ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) >= 0) {
+            (void)ioctl(fd, EVIOCGPROP(sizeof(prop_bits)), prop_bits);
+            bool is_physical_touchpad =
+                (id.bustype != BUS_VIRTUAL) &&
                 test_bit(abs_bits, ABS_MT_POSITION_X) &&
-                test_bit(abs_bits, ABS_MT_POSITION_Y)) {
+                test_bit(abs_bits, ABS_MT_POSITION_Y) &&
+                test_bit(key_bits, BTN_TOOL_FINGER) &&
+                !test_bit(prop_bits, INPUT_PROP_DIRECT);
+
+            if (is_physical_touchpad &&
+                (vendor == 0 || id.vendor == vendor) &&
+                (product == 0 || id.product == product) &&
+                (!name_substr || !name_substr[0] || strstr(name, name_substr) != NULL)) {
                 match = true;
             }
         }
