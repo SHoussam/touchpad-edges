@@ -3,6 +3,8 @@ touchpad-edges
 *.o
 tests/test_gesture
 *.d
+demo/node_modules/
+demo/dist/
 
 # Editor / OS
 .vscode/

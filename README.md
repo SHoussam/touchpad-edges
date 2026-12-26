@@ -179,6 +179,18 @@ systemctl --user restart touchpad-edges.service
 
 ---
 
+## Interactive 3D Web Demo
+
+A standalone 3D motion product showcase (`demo/`) built with React, Three.js, Tailwind CSS v4, and GSAP lets you test the left/right edge sliders, hot-corner taps, and live zone toggles right in your browser:
+
+```bash
+cd demo
+npm install
+npm run dev
+```
+
+---
+
 ## Diagnostics & Troubleshooting
 
 ```bash

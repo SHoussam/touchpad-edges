@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-obsidian: #07080a;
+    --bg-surface: #0e1015;
+    --bg-elevated: #14171f;
+    --border-hairline: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text-primary: #f4f5f7;
+    --text-secondary: #9298a4;
+    --text-muted: #5d6472;
+    --accent: #38bdf8;
+    --accent-deep: #0ea5e9;
+
+    /* Fluid typography tokens (mobile 390px -> QHD/Ultrawide 2560px+) */
+    --text-hero: clamp(2.2rem, 1.35rem + 2.45vw, 3.85rem);
+    --text-h2: clamp(1.85rem, 1.15rem + 2.1vw, 3.35rem);
+    --text-h3: clamp(1.2rem, 1rem + 0.65vw, 1.6rem);
+    --text-body: clamp(0.975rem, 0.92rem + 0.22vw, 1.125rem);
+    --container-main: min(92vw, 1440px);
+    --container-wide: min(94vw, 1640px);
+    color-scheme: dark;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: "Outfit", -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg-obsidian);
+    color: var(--text-primary);
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg-obsidian);
+    color: var(--text-primary);
+    overflow-x: clip;
+  }
+
+  code, pre, .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+.container-main {
+  width: var(--container-main);
+  margin-inline: auto;
+}
+
+.container-wide {
+  width: var(--container-wide);
+  margin-inline: auto;
+}
+
+.text-hero {
+  font-size: var(--text-hero);
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+}
+
+.text-section-h2 {
+  font-size: var(--text-h2);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+
+.text-card-h3 {
+  font-size: var(--text-h3);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.text-fluid-body {
+  font-size: var(--text-body);
+  line-height: 1.6;
+}
+
+/* Tactile dark glass panel with 1px inner light refraction */
+.glass-panel {
+  background: linear-gradient(180deg, rgba(22, 26, 34, 0.82) 0%, rgba(12, 14, 19, 0.9) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 60px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(18px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-panel {
+    background: #101218;
+    backdrop-filter: none;
+  }
+}
+
+/* Subtle anodized noise texture overlay */
+.studio-grain {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0);
+  background-size: 28px 28px;
+}
+
+/* Precision button tactile press */
+.btn-tactile {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, border-color 180ms ease, box-shadow 200ms ease;
+}
+
+.btn-tactile:active {
+  transform: scale(0.975);
+}
+
+/* Subtle animated equalizer bars for media play/pause demo */
+@keyframes eqPulse {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  animation: eqPulse 0.9s ease-in-out infinite;
+}
+
+.eq-bar-paused {
+  transform: scaleY(0.22);
+  transition: transform 240ms ease;
+}
+
+.cmd-scroll {
+  scrollbar-width: none;
+}
+
+.cmd-scroll::-webkit-scrollbar {
+  display: none;
+}
