@@ -9,7 +9,6 @@ import {
   Lightning,
   HandSwipeRight,
   Sliders,
-  CornersOut,
 } from '@phosphor-icons/react'
 import { HeroScene3D } from './components/HeroScene3D'
 import { InteractiveTrackpad3D } from './components/InteractiveTrackpad3D'
@@ -76,9 +75,7 @@ export default function App() {
           className="container-main max-w-5xl h-16 rounded-full glass-panel px-5 sm:px-6 flex items-center justify-between gap-4"
         >
           <a href="#" className="inline-flex items-center gap-2.5 text-white font-semibold tracking-tight whitespace-nowrap">
-            <span className="w-7 h-7 rounded-lg bg-[#38BDF8]/15 border border-[#38BDF8]/40 flex items-center justify-center">
-              <CornersOut size={16} className="text-[#38BDF8]" />
-            </span>
+            <img src="./logo.svg" alt="" className="w-7 h-7 rounded-lg shrink-0" />
             <span>Touchpad Edges</span>
           </a>
 
@@ -329,7 +326,7 @@ export default function App() {
       <footer className="border-t border-white/[0.06] py-10">
         <div className="container-main flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-[#78808F]">
           <div className="inline-flex items-center gap-2 text-[#C7CDD8] font-medium">
-            <CornersOut size={16} className="text-[#38BDF8]" />
+            <img src="./logo.svg" alt="" className="w-5 h-5 rounded shrink-0" />
             <span>Touchpad Edges</span>
           </div>
           <div className="flex items-center gap-6">

@@ -1,9 +1,15 @@
-# touchpad-edges
+<p align="center">
+  <img src="assets/logo.svg" alt="Touchpad Edges Logo" width="88" height="88" />
+</p>
 
-[![CI](https://github.com/SHoussam/touchpad-edges/actions/workflows/ci.yml/badge.svg)](https://github.com/SHoussam/touchpad-edges/actions/workflows/ci.yml)
-[![Live 3D Demo](https://img.shields.io/badge/Live_3D_Demo-Try_It_Now-38BDF8?style=flat&logo=three.js&logoColor=white)](https://houssamslk.dev/touchpad-edges/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-white.svg)](LICENSE)
-[![Memory](https://img.shields.io/badge/RSS-~848_KB-0EA5E9)](#memory-safety--live-benchmarks-2h-42m-soak)
+<h1 align="center">touchpad-edges</h1>
+
+<p align="center">
+  <a href="https://github.com/SHoussam/touchpad-edges/actions/workflows/ci.yml"><img src="https://github.com/SHoussam/touchpad-edges/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://houssamslk.dev/touchpad-edges/"><img src="https://img.shields.io/badge/Live_3D_Demo-Try_It_Now-38BDF8?style=flat&logo=three.js&logoColor=white" alt="Live 3D Demo" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-white.svg" alt="License: MIT" /></a>
+  <a href="#memory-safety--live-benchmarks-2h-42m-soak"><img src="https://img.shields.io/badge/RSS-~848_KB-0EA5E9" alt="Memory" /></a>
+</p>
 
 A zero-fork, sub-millisecond native C daemon for Linux (Wayland / Hyprland / Omarchy) that turns the edges and top corners of an I2C Precision Touchpad into smooth, dynamic **0–100% Volume & Brightness sliders** and instant **Media Play/Pause & Mute** hot corners — without moving the cursor, triggering accidental clicks, or breaking multi-finger gestures.
 
