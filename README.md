@@ -1,16 +1,16 @@
 # touchpad-edges
 
 [![CI](https://github.com/SHoussam/touchpad-edges/actions/workflows/ci.yml/badge.svg)](https://github.com/SHoussam/touchpad-edges/actions/workflows/ci.yml)
-[![Live 3D Demo](https://img.shields.io/badge/Live_3D_Demo-Try_It_Now-38BDF8?style=flat&logo=three.js&logoColor=white)](https://shoussam.github.io/touchpad-edges/)
+[![Live 3D Demo](https://img.shields.io/badge/Live_3D_Demo-Try_It_Now-38BDF8?style=flat&logo=three.js&logoColor=white)](https://houssamslk.dev/touchpad-edges/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-white.svg)](LICENSE)
 [![Memory](https://img.shields.io/badge/RSS-~848_KB-0EA5E9)](#memory-safety--live-benchmarks-2h-42m-soak)
 
 A zero-fork, sub-millisecond native C daemon for Linux (Wayland / Hyprland / Omarchy) that turns the edges and top corners of an I2C Precision Touchpad into smooth, dynamic **0–100% Volume & Brightness sliders** and instant **Media Play/Pause & Mute** hot corners — without moving the cursor, triggering accidental clicks, or breaking multi-finger gestures.
 
-**[Try the Interactive 3D Demo →](https://shoussam.github.io/touchpad-edges/)**
+**[Try the Interactive 3D Demo →](https://houssamslk.dev/touchpad-edges/)**
 
 <p align="center">
-  <a href="https://shoussam.github.io/touchpad-edges/">
+  <a href="https://houssamslk.dev/touchpad-edges/">
     <img src="demo/public/images/hero-trackpad.png" alt="Touchpad Edges — Matte dark titanium laptop trackpad with optical cyan edge rails" width="100%" />
   </a>
 </p>
@@ -194,7 +194,7 @@ systemctl --user restart touchpad-edges.service
 
 ## Interactive 3D Web Demo
 
-Try the interactive 3D trackpad right in your browser at **[shoussam.github.io/touchpad-edges](https://shoussam.github.io/touchpad-edges/)**, or run it locally from `demo/`:
+Try the interactive 3D trackpad right in your browser at **[houssamslk.dev/touchpad-edges](https://houssamslk.dev/touchpad-edges/)**, or run it locally from `demo/`:
 
 ```bash
 cd demo
