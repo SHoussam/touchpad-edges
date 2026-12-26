@@ -22,9 +22,11 @@ systemctl --user enable --now touchpad-edges.service
 
 if [[ -d "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy" ]] || command -v omarchy >/dev/null 2>&1; then
   echo "==> Installing Omarchy shell plugin ($PLUGIN_ID)..."
-  mkdir -p "$(dirname "$PLUGIN_DST")"
+  mkdir -p "$PLUGIN_DST"
   rm -rf "$PLUGIN_DST"
-  cp -r "$REPO_DIR/omarchy-plugin/$PLUGIN_ID" "$PLUGIN_DST"
+  mkdir -p "$PLUGIN_DST"
+  cp -r "$REPO_DIR/manifest.json" "$REPO_DIR/BarWidget.qml" "$REPO_DIR/touchpad-edges-ctl" \
+        "$REPO_DIR/preview.png" "$REPO_DIR/i18n" "$PLUGIN_DST/"
   chmod +x "$PLUGIN_DST/touchpad-edges-ctl"
   if command -v omarchy-shell >/dev/null 2>&1; then
     omarchy-shell -q shell reloadPlugins || true

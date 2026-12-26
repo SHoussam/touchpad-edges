@@ -85,8 +85,11 @@ Measured directly on the live `systemd --user` service (`touchpad-edges.service`
 
 ```text
 touchpad-edges/
-├── omarchy-plugin/
-│   └── io.github.shoussam.touchpad-edges/  # Native Omarchy shell bar widget & live popup control center
+├── manifest.json                    # Omarchy shell plugin manifest (io.github.shoussam.touchpad-edges)
+├── BarWidget.qml                    # Native Omarchy bar widget & live popup control center
+├── touchpad-edges-ctl               # Safe allowlisted config/service control helper
+├── preview.png                      # Marketplace preview image
+├── i18n/                            # Translations (en.json)
 ├── install.sh                       # One-command installer (daemon + udev + systemd + Omarchy plugin)
 ├── config/
 │   └── config.conf                  # Well-documented default runtime config (installed to ~/.config/)
@@ -151,7 +154,11 @@ systemctl --user enable --now touchpad-edges.service
 
 ### Omarchy Shell Plugin (`io.github.shoussam.touchpad-edges`)
 
-`install.sh` automatically installs the native QML bar widget and popup control center into `~/.config/omarchy/plugins/io.github.shoussam.touchpad-edges`:
+Install directly via Omarchy's plugin CLI (or via `./install.sh`):
+
+```bash
+omarchy plugin add https://github.com/SHoussam/touchpad-edges.git --enable
+```
 
 - **Left-click**: Opens the live popup card with a mini zone diagram, master on/off switch, per-zone & OSD toggles (instant `SIGHUP` hot-reload), and Compact / Balanced / Wide edge-strip presets.
 - **Right-click**: Quickly pauses or resumes `touchpad-edges.service`.
@@ -159,6 +166,28 @@ systemctl --user enable --now touchpad-edges.service
   ```bash
   omarchy bar put io.github.shoussam.touchpad-edges --section right
   ```
+
+---
+
+## Removal
+
+To cleanly remove both the Omarchy shell plugin and the background daemon:
+
+```bash
+# 1. Remove from the Omarchy bar and plugin directory
+omarchy bar remove io.github.shoussam.touchpad-edges || true
+rm -rf ~/.config/omarchy/plugins/io.github.shoussam.touchpad-edges
+omarchy-shell -q shell reloadPlugins || true
+
+# 2. Stop and remove the daemon, systemd service, udev rule, and optional config
+systemctl --user disable --now touchpad-edges.service || true
+rm -f ~/.local/bin/touchpad-edges ~/.config/systemd/user/touchpad-edges.service
+systemctl --user daemon-reload
+sudo rm -f /etc/udev/rules.d/70-touchpad-edges.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=input
+# Optional: remove your personal config file
+rm -rf ~/.config/touchpad-edges
+```
 
 > **Note for Hyprland device-scoped bindings**: When `touchpad-edges` creates its virtual clone, Hyprland may register it with a `-1` suffix (e.g., `elan0524:00-04f3:3215-touchpad-1`). Include both names in any device-scoped Hyprland binds.
 
