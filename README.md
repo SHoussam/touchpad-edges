@@ -139,6 +139,10 @@ cd touchpad-edges
 ./install.sh
 ```
 
+### Install with an AI Agent
+
+Using **Antigravity**, **Claude Code**, **Codex**, **OpenCode**, or **Cursor**? Copy the ready-to-use prompt in **[INSTALL_PROMPT.md](INSTALL_PROMPT.md)** and paste it to your agent — it will check dependencies, run static analysis & tests, install the daemon + targeted udev rule, verify live status, and set up the Omarchy bar plugin automatically.
+
 Or build and verify manually:
 
 ```bash
