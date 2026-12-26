@@ -48,11 +48,23 @@ Instead of shelling out to `wpctl`, `brightnessctl`, or `omarchy-osd` on every t
 | **Display Brightness** | Persistent `sd-bus` (`NO_REPLY_EXPECTED`) calls to `org.freedesktop.login1.Session.SetBrightness` | ~0.4 ms |
 | **OSD & Play/Pause** | Direct `AF_UNIX` socket IPC to `$XDG_RUNTIME_DIR/omarchy-shell-*.sock` (5 ms hard timeout) | ~0.76 ms |
 
-### Memory Safety & Resource Footprint
+### Memory Safety & Live Benchmarks (2h 42m Soak)
+
 - **Zero `malloc()` calls** in our code — all event buffers and MT slot state live in fixed stack/static structs.
 - **Zero-leak library ownership**: every `pa_operation *` and `sd_bus_message *` is immediately `unref`'d; `SetBrightness` sets `NO_REPLY_EXPECTED` so zero D-Bus replies accumulate; every `open`/`socket`/`opendir`/`fopen` is paired with `close`/`closedir`/`fclose`.
 - **0.0% idle CPU**: sleeps in kernel `poll()` across the touchpad and D-Bus file descriptors until touched.
-- **Verified in production soak (~2h 42m live session)**: **848 KB** cgroup memory (`632 KB` private anonymous RSS), **11 open FDs** (constant from startup), **1.07 s** cumulative CPU, **0** throttled periods.
+
+Measured directly on the live `systemd --user` service (`touchpad-edges.service`) after **2 hours 42 minutes** of active desktop use:
+
+| Metric | Measured Value | Notes |
+|---|---|---|
+| **Uptime** | `2h 42m` | Continuous desktop session |
+| **Cumulative CPU Time** | **`1.07 s`** (`~0.01%` avg) | `0.34 s` user + `0.73 s` kernel across 2h 42m (`0.0%` idle) |
+| **Cgroup Throttling** | `0` periods (`0 µs`) | Zero kernel CFS stalls |
+| **Cgroup Memory** | **`848 KB`** (`3.5 MB` peak) | Steady-state footprint under `MemoryMax=48M` guardrail |
+| **Private Anonymous RSS** | **`632 KB`** | Flat heap + stack (`RssAnon` in `/proc/$PID/status`) |
+| **Open File Descriptors** | **`11`** (constant) | Identical to startup — zero FD leaks |
+| **Static & Runtime Checks** | `0` warnings / `0` leaks | GCC `-fanalyzer` + 40,000-frame ASan/LSan/UBSan stress test |
 
 ---
 
