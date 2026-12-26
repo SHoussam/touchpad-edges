@@ -77,14 +77,14 @@ export function createStudioEnv(renderer: THREE.WebGLRenderer): THREE.Texture {
     envScene.add(mesh)
   }
 
-  // Soft cool overhead softbox
-  addPanel(14, 6, 0xeef6ff, 1.7, [0, 9, 2])
-  // Crisp cyan rim panel on the right
-  addPanel(8, 10, 0x38bdf8, 1.4, [11, 3, -2])
-  // Subtle silver rim panel on the left
-  addPanel(8, 10, 0xdbeafe, 1.0, [-11, 4, 2])
-  // Low front fill strip for metallic bezel catchlight
-  addPanel(16, 2.5, 0x94a3b8, 0.75, [0, 1.5, 11])
+  // Natural silver-white overhead softbox (rich titanium reflections, no neon blue wash)
+  addPanel(16, 8, 0xf8fafc, 1.85, [0, 9, 2])
+  // Subtle cool-silver side fill right
+  addPanel(10, 10, 0xe2e8f0, 1.15, [11, 4, -1])
+  // Warm-neutral silver rim left for metallic depth
+  addPanel(10, 10, 0xf1f5f9, 1.05, [-11, 4.5, 2])
+  // Low front catchlight strip for chamfered bezel
+  addPanel(18, 2.8, 0xcbd5e1, 0.85, [0, 1.8, 11])
 
   const rt = pmrem.fromScene(envScene, 0.04)
   pmrem.dispose()
@@ -134,12 +134,12 @@ export function buildTrackpadRig(roughnessMap: THREE.Texture): TrackpadRig {
   deckGeo.translate(0, -0.24, 0)
 
   const deckMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(0x13161d),
-    metalness: 0.88,
-    roughness: 0.34,
+    color: new THREE.Color(0x2c313b),
+    metalness: 0.78,
+    roughness: 0.36,
     roughnessMap,
-    clearcoat: 0.15,
-    clearcoatRoughness: 0.45,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.48,
   })
   const deckMesh = new THREE.Mesh(deckGeo, deckMat)
   deckMesh.receiveShadow = true
@@ -175,12 +175,12 @@ export function buildTrackpadRig(roughnessMap: THREE.Texture): TrackpadRig {
   glassGeo.translate(0, 0.018, 0)
 
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(0x11151d),
-    metalness: 0.18,
-    roughness: 0.22,
+    color: new THREE.Color(0x1f242e),
+    metalness: 0.14,
+    roughness: 0.24,
     roughnessMap,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.16,
+    clearcoat: 0.88,
+    clearcoatRoughness: 0.18,
     reflectivity: 0.9,
   })
   const glassMesh = new THREE.Mesh(glassGeo, glassMat)
@@ -312,13 +312,13 @@ export function buildTrackpadRig(roughnessMap: THREE.Texture): TrackpadRig {
   rippleMesh.position.set(0, surfaceY + 0.005, 0)
   padGroup.add(rippleMesh)
 
-  // 6. Localized optical edge point lights that cast cyan sheen onto the aluminum bezel
-  const rightEdgeGlowLight = new THREE.PointLight(0x38bdf8, 0.9, 3.6, 2)
-  rightEdgeGlowLight.position.set(padWidth / 2 - 0.2, 0.45, 0)
+  // 6. Localized subtle optical edge point lights (restrained sky-blue hairline glow)
+  const rightEdgeGlowLight = new THREE.PointLight(0x38bdf8, 0.45, 2.4, 2)
+  rightEdgeGlowLight.position.set(padWidth / 2 - 0.2, 0.35, 0)
   padGroup.add(rightEdgeGlowLight)
 
-  const leftEdgeGlowLight = new THREE.PointLight(0x7dd3fc, 0.9, 3.6, 2)
-  leftEdgeGlowLight.position.set(-padWidth / 2 + 0.2, 0.45, 0)
+  const leftEdgeGlowLight = new THREE.PointLight(0x7dd3fc, 0.45, 2.4, 2)
+  leftEdgeGlowLight.position.set(-padWidth / 2 + 0.2, 0.35, 0)
   padGroup.add(leftEdgeGlowLight)
 
   // Subtle decorative keyboard row silhouette at top of laptop deck (gives instant hardware scale)
