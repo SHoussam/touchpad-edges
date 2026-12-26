@@ -36,7 +36,8 @@ void evdev_write_all(int fd, const void *buf, size_t len) {
     }
 }
 
-int evdev_find_touchpad(char *out_path, size_t out_sz) {
+int evdev_find_touchpad(uint16_t vendor, uint16_t product, const char *name_substr,
+                        char *out_path, size_t out_sz) {
     DIR *dir = opendir("/dev/input");
     if (!dir) {
         perror("opendir /dev/input");
@@ -64,9 +65,9 @@ int evdev_find_touchpad(char *out_path, size_t out_sz) {
             ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0 &&
             ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs_bits)), abs_bits) >= 0) {
             if (id.bustype == TP_TARGET_BUSTYPE &&
-                id.vendor == TP_TARGET_VENDOR &&
-                id.product == TP_TARGET_PRODUCT &&
-                strstr(name, TP_TARGET_SUBSTR) != NULL &&
+                id.vendor == vendor &&
+                id.product == product &&
+                (!name_substr || !name_substr[0] || strstr(name, name_substr) != NULL) &&
                 test_bit(abs_bits, ABS_MT_POSITION_X) &&
                 test_bit(abs_bits, ABS_MT_POSITION_Y)) {
                 match = true;

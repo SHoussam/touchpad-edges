@@ -6,6 +6,7 @@ PartOf=graphical-session.target
 [Service]
 Type=simple
 ExecStart=%h/.local/bin/touchpad-edges
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=2
 # Memory leak guardrail only (no CPUQuota throttling freezes; zero-fork daemon idles at 0.0% CPU)

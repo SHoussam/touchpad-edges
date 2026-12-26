@@ -2,6 +2,7 @@
 #define TOUCHPAD_EDGES_GESTURE_H
 
 #include "config.h"
+#include "runtime_config.h"
 #include <linux/input.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -36,6 +37,8 @@ struct tp_state {
     int min_x, max_x, min_y, max_y;
     int corner_x, corner_y, side_edge;
     double rail_top, rail_bot;
+
+    struct tp_config cfg;
 
     int cur_slot;
     int frame_start_slot;
@@ -72,14 +75,15 @@ struct tp_state {
 };
 
 void tp_state_init(struct tp_state *st, int min_x, int max_x, int min_y, int max_y,
-                   struct tp_callbacks cb, bool debug);
+                   const struct tp_config *cfg, struct tp_callbacks cb, bool debug);
+void tp_state_apply_config(struct tp_state *st, const struct tp_config *cfg);
 void tp_process_event(struct tp_state *st, const struct input_event *ev, int64_t now_ms);
 void tp_flush_slider(struct tp_state *st, int64_t now_ms, bool force);
 
 /* Helpers shared with --test hardware visualizer */
 enum tp_zone tp_classify_zone(const struct tp_state *st, int x, int y);
 const char  *tp_zone_name(enum tp_zone z);
-int          tp_y_to_percent(const struct tp_state *st, double y, int min_pct);
+int          tp_y_to_percent(const struct tp_state *st, double y, int min_pct, int max_pct);
 int          tp_count_active_slots(const struct tp_state *st, int *first_slot_out, bool *any_palm_out);
 void         tp_track_mt_event(struct tp_state *st, const struct input_event *ev);
 

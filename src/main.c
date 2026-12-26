@@ -5,6 +5,7 @@
 #include "evdev_uinput.h"
 #include "gesture.h"
 #include "osd.h"
+#include "runtime_config.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -20,11 +21,17 @@
 #include <time.h>
 #include <unistd.h>
 
-static volatile sig_atomic_t g_stop = 0;
+static volatile sig_atomic_t g_stop   = 0;
+static volatile sig_atomic_t g_reload = 0;
 
-static void on_signal(int sig) {
+static void on_stop_signal(int sig) {
     (void)sig;
     g_stop = 1;
+}
+
+static void on_reload_signal(int sig) {
+    (void)sig;
+    g_reload = 1;
 }
 
 static int64_t now_ms(void) {
@@ -58,7 +65,17 @@ static void cb_play_pause(int64_t t_ms, void *ctx) {
     osd_media_play_pause(t_ms);
 }
 
-static int run_hardware_test(int src_fd, const char *dev_path) {
+static void print_usage(void) {
+    printf("Usage: touchpad-edges [OPTIONS]\n"
+           "  --config <path>   Load configuration from <path>\n"
+           "                    (default: ~/.config/touchpad-edges/config.conf)\n"
+           "  --print-config    Print resolved active configuration and exit\n"
+           "  --test            Read-only live touchpad hardware & zone monitor\n"
+           "  --debug           Log triggered edge/corner actions to stderr\n"
+           "  -h, --help        Show this help message\n");
+}
+
+static int run_hardware_test(int src_fd, const char *dev_path, const struct tp_config *cfg) {
     struct input_absinfo ax = {0}, ay = {0}, aslot = {0};
     (void)ioctl(src_fd, EVIOCGABS(ABS_MT_POSITION_X), &ax);
     (void)ioctl(src_fd, EVIOCGABS(ABS_MT_POSITION_Y), &ay);
@@ -73,12 +90,17 @@ static int run_hardware_test(int src_fd, const char *dev_path) {
            ax.minimum, ax.maximum, ax.resolution, w_mm,
            ay.minimum, ay.maximum, ay.resolution, h_mm);
     printf("Max Fingers: %d simultaneous slots\n", aslot.maximum - aslot.minimum + 1);
+    printf("Zones      : L=%s(%s) R=%s(%s) TL=%s(%s) TR=%s(%s)\n",
+           cfg->enable_left_edge  ? "on" : "off", tp_edge_action_name(cfg->left_edge_action),
+           cfg->enable_right_edge ? "on" : "off", tp_edge_action_name(cfg->right_edge_action),
+           cfg->enable_top_left   ? "on" : "off", tp_corner_action_name(cfg->top_left_action),
+           cfg->enable_top_right  ? "on" : "off", tp_corner_action_name(cfg->top_right_action));
     printf("Touch edges/corners/1-5 fingers. Press Ctrl+C to exit.\n\n");
     fflush(stdout);
 
     struct tp_state st;
     struct tp_callbacks empty_cb = {0};
-    tp_state_init(&st, ax.minimum, ax.maximum, ay.minimum, ay.maximum, empty_cb, false);
+    tp_state_init(&st, ax.minimum, ax.maximum, ay.minimum, ay.maximum, cfg, empty_cb, false);
 
     struct pollfd pfd = { .fd = src_fd, .events = POLLIN };
     struct input_event evbuf[32];
@@ -118,7 +140,7 @@ static int run_hardware_test(int src_fd, const char *dev_path) {
                            palm ? "PALM  " : "finger");
                     if (active > 0 && first >= 0) {
                         enum tp_zone z = tp_classify_zone(&st, st.slot_x[first], st.slot_y[first]);
-                        int pct = tp_y_to_percent(&st, (double)st.slot_y[first], 0);
+                        int pct = tp_y_to_percent(&st, (double)st.slot_y[first], 0, 100);
                         printf("Zone:%s | Rail:%3d%% | (%4d,%4d)   ",
                                tp_zone_name(z), pct, st.slot_x[first], st.slot_y[first]);
                     } else {
@@ -136,27 +158,65 @@ static int run_hardware_test(int src_fd, const char *dev_path) {
 int main(int argc, char **argv) {
     bool debug = false;
     bool test_mode = false;
+    bool print_cfg = false;
+    char cfg_path[PATH_MAX] = {0};
+
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--debug") == 0) debug = true;
-        else if (strcmp(argv[i], "--test") == 0) test_mode = true;
+        if (strcmp(argv[i], "--debug") == 0) {
+            debug = true;
+        } else if (strcmp(argv[i], "--test") == 0) {
+            test_mode = true;
+        } else if (strcmp(argv[i], "--print-config") == 0) {
+            print_cfg = true;
+        } else if (strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
+            snprintf(cfg_path, sizeof(cfg_path), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            print_usage();
+            return 0;
+        } else {
+            fprintf(stderr, "touchpad-edges: unknown option '%s'\n", argv[i]);
+            print_usage();
+            return 1;
+        }
     }
 
-    struct sigaction sa;
-    memset(&sa, 0, sizeof(sa));
-    sa.sa_handler = on_signal;
-    sigaction(SIGINT, &sa, NULL);
-    sigaction(SIGTERM, &sa, NULL);
+    if (!cfg_path[0]) {
+        (void)tp_config_default_path(cfg_path, sizeof(cfg_path));
+    }
+
+    struct tp_config cfg;
+    bool cfg_loaded = tp_config_load_file(&cfg, cfg_path);
+
+    if (print_cfg) {
+        tp_config_print(&cfg, cfg_loaded ? cfg_path : NULL);
+        return 0;
+    }
+
+    struct sigaction sa_stop;
+    memset(&sa_stop, 0, sizeof(sa_stop));
+    sa_stop.sa_handler = on_stop_signal;
+    sigaction(SIGINT, &sa_stop, NULL);
+    sigaction(SIGTERM, &sa_stop, NULL);
+
+    struct sigaction sa_hup;
+    memset(&sa_hup, 0, sizeof(sa_hup));
+    sa_hup.sa_handler = on_reload_signal;
+    sigaction(SIGHUP, &sa_hup, NULL);
+
     signal(SIGPIPE, SIG_IGN);
 
     char dev_path[PATH_MAX] = {0};
-    int src_fd = evdev_find_touchpad(dev_path, sizeof(dev_path));
+    int src_fd = evdev_find_touchpad(cfg.device_vendor, cfg.device_product,
+                                     cfg.device_substr, dev_path, sizeof(dev_path));
     if (src_fd < 0) {
-        fprintf(stderr, "touchpad-edges: cannot open ELAN0524 touchpad in /dev/input/event*\n");
+        fprintf(stderr,
+                "touchpad-edges: cannot open touchpad (vendor=0x%04x product=0x%04x substr='%s')\n",
+                cfg.device_vendor, cfg.device_product, cfg.device_substr);
         return 1;
     }
 
     if (test_mode) {
-        int rc = run_hardware_test(src_fd, dev_path);
+        int rc = run_hardware_test(src_fd, dev_path, &cfg);
         close(src_fd);
         return rc;
     }
@@ -175,9 +235,9 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    (void)audio_init();
-    (void)bright_init();
-    osd_init();
+    if (cfg.enable_audio)      (void)audio_init();
+    if (cfg.enable_brightness) (void)bright_init(cfg.backlight_dev);
+    osd_init(cfg.enable_osd);
 
     usleep(100000);
 
@@ -200,16 +260,37 @@ int main(int argc, char **argv) {
         .play_pause     = cb_play_pause,
         .ctx            = &ufd,
     };
-    tp_state_init(&st, abs_x.minimum, abs_x.maximum, abs_y.minimum, abs_y.maximum, cb, debug);
+    tp_state_init(&st, abs_x.minimum, abs_x.maximum, abs_y.minimum, abs_y.maximum, &cfg, cb, debug);
 
     fprintf(stderr,
-            "touchpad-edges: active on %s (corner:%dx%d side:%d rail:%.0f..%.0f sock:%s)\n",
-            dev_path, st.corner_x, st.corner_y, st.side_edge,
-            st.rail_top, st.rail_bot, osd_socket_path());
+            "touchpad-edges: active on %s (cfg:%s | L:%s R:%s TL:%s TR:%s OSD:%s)\n",
+            dev_path, cfg_loaded ? cfg_path : "defaults",
+            cfg.enable_left_edge  ? tp_edge_action_name(cfg.left_edge_action)   : "off",
+            cfg.enable_right_edge ? tp_edge_action_name(cfg.right_edge_action)  : "off",
+            cfg.enable_top_left   ? tp_corner_action_name(cfg.top_left_action)  : "off",
+            cfg.enable_top_right  ? tp_corner_action_name(cfg.top_right_action) : "off",
+            cfg.enable_osd ? "on" : "off");
 
     struct input_event evbuf[32];
 
     while (!g_stop) {
+        /* Apply SIGHUP hot-reload safely once no finger is actively mid-gesture */
+        if (g_reload && st.mode == TP_MODE_IDLE) {
+            g_reload = 0;
+            struct tp_config new_cfg;
+            bool reloaded = tp_config_load_file(&new_cfg, cfg_path);
+            tp_state_apply_config(&st, &new_cfg);
+            osd_set_enabled(new_cfg.enable_osd);
+            fprintf(stderr,
+                    "touchpad-edges: reloaded %s (L:%s R:%s TL:%s TR:%s OSD:%s)\n",
+                    reloaded ? cfg_path : "defaults",
+                    new_cfg.enable_left_edge  ? tp_edge_action_name(new_cfg.left_edge_action)   : "off",
+                    new_cfg.enable_right_edge ? tp_edge_action_name(new_cfg.right_edge_action)  : "off",
+                    new_cfg.enable_top_left   ? tp_corner_action_name(new_cfg.top_left_action)  : "off",
+                    new_cfg.enable_top_right  ? tp_corner_action_name(new_cfg.top_right_action) : "off",
+                    new_cfg.enable_osd ? "on" : "off");
+        }
+
         struct pollfd pfds[2];
         nfds_t nfds = 1;
         pfds[0].fd = src_fd;
@@ -225,7 +306,7 @@ int main(int argc, char **argv) {
             nfds = 2;
         }
 
-        int timeout_ms = st.pending_dirty ? TP_UPDATE_MIN_MS : -1;
+        int timeout_ms = st.pending_dirty ? st.cfg.update_min_ms : -1;
         int pr = poll(pfds, nfds, timeout_ms);
         if (pr < 0) {
             if (errno == EINTR) continue;

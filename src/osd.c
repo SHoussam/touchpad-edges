@@ -14,6 +14,7 @@
 
 static char g_sock_path[sizeof(((struct sockaddr_un *)0)->sun_path)] = {0};
 static int64_t g_last_scan_ms = -TP_SOCK_RESCAN_MS;
+static bool g_osd_enabled = true;
 
 static bool scan_socket(int64_t now_ms) {
     if ((now_ms - g_last_scan_ms) < TP_SOCK_RESCAN_MS) {
@@ -96,9 +97,14 @@ static void send_ipc(const char *msg, size_t len, int64_t now_ms) {
     }
 }
 
-void osd_init(void) {
+void osd_init(bool enabled) {
+    g_osd_enabled = enabled;
     g_last_scan_ms = -TP_SOCK_RESCAN_MS;
     (void)scan_socket(0);
+}
+
+void osd_set_enabled(bool enabled) {
+    g_osd_enabled = enabled;
 }
 
 const char *osd_socket_path(void) {
@@ -106,8 +112,9 @@ const char *osd_socket_path(void) {
 }
 
 void osd_show(const char *icon, int pct, int64_t now_ms) {
+    if (!g_osd_enabled) return;
     if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
+    if (pct > 150) pct = 150;
     char buf[256];
     int n = snprintf(buf, sizeof(buf),
         "osd\x1fshow\x1f{\"icon\":\"%s\",\"message\":\"\",\"value\":\"%d\","

@@ -1,4 +1,5 @@
 #include "gesture.h"
+#include "runtime_config.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -66,6 +67,9 @@ static void touch_up(struct tp_state *st, int slot, int64_t t) {
 int main(void) {
     struct mock_ctx m;
     struct tp_state st;
+    struct tp_config cfg;
+    tp_config_defaults(&cfg);
+
     struct tp_callbacks cb = {
         .forward = mock_forward, .set_volume = mock_vol,
         .set_brightness = mock_bright, .toggle_mute = mock_mute,
@@ -74,7 +78,7 @@ int main(void) {
 
     /* 1. Center touch passes straight through */
     memset(&m, 0, sizeof(m));
-    tp_state_init(&st, 0, 3864, 0, 2347, cb, false);
+    tp_state_init(&st, 0, 3864, 0, 2347, &cfg, cb, false);
     touch_down(&st, 0, 1, 1900, 1200, 100);
     touch_move(&st, 0, 2000, 1200, 110);
     touch_up(&st, 0, 120);
@@ -99,8 +103,8 @@ int main(void) {
     /* 4. Right edge dynamic 0-100% volume slide (zero forwarded events) */
     memset(&m, 0, sizeof(m));
     touch_down(&st, 0, 4, 3700, 2100, 600);
-    touch_move(&st, 0, 3700, 1900, 620); /* commits to vol slide */
-    touch_move(&st, 0, 3700, 100,  700); /* slides to top -> ~100% */
+    touch_move(&st, 0, 3700, 1900, 620);
+    touch_move(&st, 0, 3700, 100,  700);
     touch_move(&st, 0, 3700, 100,  730);
     touch_move(&st, 0, 3700, 100,  760);
     touch_move(&st, 0, 3700, 100,  790);
@@ -148,7 +152,6 @@ int main(void) {
     send_ev(&st, EV_SYN, SYN_REPORT, 0, 3500);
     touch_up(&st, 0, 3520);
 
-    /* Edge slide swallows the hardware transition from PALM -> FINGER */
     send_ev(&st, EV_ABS, ABS_MT_SLOT, 0, 3600);
     send_ev(&st, EV_ABS, ABS_MT_TRACKING_ID, 21, 3600);
     send_ev(&st, EV_ABS, ABS_MT_TOOL_TYPE, MT_TOOL_FINGER, 3600);
@@ -159,7 +162,6 @@ int main(void) {
     touch_move(&st, 0, 3700, 1500, 3620);
     touch_up(&st, 0, 3640);
 
-    /* Next center touch sends NO ABS_MT_TOOL_TYPE (hardware thinks it's already FINGER) */
     m.saw_finger_resync = false;
     touch_down(&st, 0, 22, 1900, 1200, 3700);
     touch_up(&st, 0, 3720);
@@ -167,15 +169,58 @@ int main(void) {
 
     /* 9. Regression: Swallowed edge tap -> Edge-inward-escape MUST resync before pending flush */
     touch_down(&st, 0, 23, 3700, 200, 3800);
-    touch_up(&st, 0, 3860); /* swallowed top-right mute tap -> uinput_desynced = true */
+    touch_up(&st, 0, 3860);
     m.saw_finger_resync = false;
-    touch_down(&st, 0, 24, 150, 1200, 3900);  /* enters PENDING on left edge */
-    touch_move(&st, 0, 360, 1200, 3920);      /* inward escape -> flushes pending with resync */
+    touch_down(&st, 0, 24, 150, 1200, 3900);
+    touch_move(&st, 0, 360, 1200, 3920);
     touch_up(&st, 0, 3940);
     assert(m.saw_finger_resync == true);
 
-    /* 10. 40,000-frame fuzz stress test under ASan/UBSan */
-    int64_t t = 4000;
+    /* 10. Runtime config: disabling a zone passes touches straight through with zero action */
+    struct tp_config disabled_cfg;
+    tp_config_defaults(&disabled_cfg);
+    disabled_cfg.enable_right_edge = false;
+    disabled_cfg.enable_top_right  = false;
+    tp_state_apply_config(&st, &disabled_cfg);
+
+    memset(&m, 0, sizeof(m));
+    touch_down(&st, 0, 25, 3700, 1800, 4000);
+    touch_move(&st, 0, 3700, 1200, 4020);
+    touch_up(&st, 0, 4040);
+    assert(m.vol_calls == 0 && m.bright_calls == 0);
+    assert(m.forwarded_events > 0);
+
+    /* 11. Runtime config: swapping actions works dynamically */
+    struct tp_config swapped_cfg;
+    tp_config_defaults(&swapped_cfg);
+    swapped_cfg.right_edge_action = TP_EDGE_BRIGHTNESS;
+    swapped_cfg.top_left_action   = TP_CORNER_MUTE;
+    tp_state_apply_config(&st, &swapped_cfg);
+
+    memset(&m, 0, sizeof(m));
+    touch_down(&st, 0, 26, 200, 200, 4100);
+    touch_up(&st, 0, 4150);
+    assert(m.mute_calls == 1 && m.playpause_calls == 0);
+
+    memset(&m, 0, sizeof(m));
+    touch_down(&st, 0, 27, 3700, 1800, 4200);
+    touch_move(&st, 0, 3700, 1200, 4220);
+    touch_up(&st, 0, 4240);
+    assert(m.bright_calls >= 1 && m.vol_calls == 0);
+
+    /* 12. Runtime config file parser loads shipped config/config.conf cleanly */
+    struct tp_config file_cfg;
+    assert(tp_config_load_file(&file_cfg, "config/config.conf") == true);
+    assert(file_cfg.enable_right_edge == true);
+    assert(file_cfg.right_edge_action == TP_EDGE_VOLUME);
+    assert(file_cfg.left_edge_action == TP_EDGE_BRIGHTNESS);
+    assert(file_cfg.top_left_action == TP_CORNER_PLAY_PAUSE);
+    assert(file_cfg.top_right_action == TP_CORNER_MUTE);
+    assert(file_cfg.device_vendor == 0x04f3 && file_cfg.device_product == 0x3215);
+
+    /* 13. 40,000-frame fuzz stress test under ASan/UBSan */
+    tp_state_apply_config(&st, &file_cfg);
+    int64_t t = 5000;
     for (int i = 0; i < 10000; i++) {
         int x = (i * 997) % 3865;
         int y = (i * 613) % 2348;
@@ -186,6 +231,6 @@ int main(void) {
     }
     assert(st.mode == TP_MODE_IDLE);
 
-    printf("ALL 10 GESTURE TESTS + 40,000-FRAME ASAN/UBSAN STRESS PASSED!\n");
+    printf("ALL 13 GESTURE & CONFIG TESTS + 40,000-FRAME ASAN/UBSAN STRESS PASSED!\n");
     return 0;
 }

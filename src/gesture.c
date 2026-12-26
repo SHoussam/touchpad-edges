@@ -4,8 +4,40 @@
 #include <stdlib.h>
 #include <string.h>
 
+static inline bool right_edge_enabled(const struct tp_config *c) {
+    return c->enable_right_edge && c->right_edge_action != TP_EDGE_NONE;
+}
+
+static inline bool left_edge_enabled(const struct tp_config *c) {
+    return c->enable_left_edge && c->left_edge_action != TP_EDGE_NONE;
+}
+
+static inline bool top_left_enabled(const struct tp_config *c) {
+    return c->enable_top_left && c->top_left_action != TP_CORNER_NONE;
+}
+
+static inline bool top_right_enabled(const struct tp_config *c) {
+    return c->enable_top_right && c->top_right_action != TP_CORNER_NONE;
+}
+
+void tp_state_apply_config(struct tp_state *st, const struct tp_config *cfg) {
+    if (cfg) {
+        st->cfg = *cfg;
+    } else {
+        tp_config_defaults(&st->cfg);
+    }
+
+    int w = st->max_x - st->min_x;
+    int h = st->max_y - st->min_y;
+    st->corner_x  = (int)((double)w * st->cfg.corner_x_frac);
+    st->corner_y  = (int)((double)h * st->cfg.corner_y_frac);
+    st->side_edge = (int)((double)w * st->cfg.side_edge_frac);
+    st->rail_top  = (double)st->min_y + (double)h * st->cfg.rail_margin_frac;
+    st->rail_bot  = (double)st->max_y - (double)h * st->cfg.rail_margin_frac;
+}
+
 void tp_state_init(struct tp_state *st, int min_x, int max_x, int min_y, int max_y,
-                   struct tp_callbacks cb, bool debug) {
+                   const struct tp_config *cfg, struct tp_callbacks cb, bool debug) {
     memset(st, 0, sizeof(*st));
     st->min_x = min_x;
     st->max_x = max_x;
@@ -16,13 +48,7 @@ void tp_state_init(struct tp_state *st, int min_x, int max_x, int min_y, int max
     st->debug = debug;
     st->cb = cb;
 
-    int w = max_x - min_x;
-    int h = max_y - min_y;
-    st->corner_x  = (int)((double)w * TP_CORNER_X_FRAC);
-    st->corner_y  = (int)((double)h * TP_CORNER_Y_FRAC);
-    st->side_edge = (int)((double)w * TP_SIDE_EDGE_FRAC);
-    st->rail_top  = (double)min_y + (double)h * TP_RAIL_MARGIN_FRAC;
-    st->rail_bot  = (double)max_y - (double)h * TP_RAIL_MARGIN_FRAC;
+    tp_state_apply_config(st, cfg);
 }
 
 int tp_count_active_slots(const struct tp_state *st, int *first_slot_out, bool *any_palm_out) {
@@ -46,10 +72,18 @@ enum tp_zone tp_classify_zone(const struct tp_state *st, int x, int y) {
     int ry = y - st->min_y;
     int w  = st->max_x - st->min_x;
 
-    if (rx <= st->corner_x && ry <= st->corner_y) return TP_ZONE_TOP_LEFT;
-    if (rx >= w - st->corner_x && ry <= st->corner_y) return TP_ZONE_TOP_RIGHT;
-    if (rx <= st->side_edge) return TP_ZONE_LEFT_EDGE;
-    if (rx >= w - st->side_edge) return TP_ZONE_RIGHT_EDGE;
+    if (rx <= st->corner_x && ry <= st->corner_y && top_left_enabled(&st->cfg)) {
+        return TP_ZONE_TOP_LEFT;
+    }
+    if (rx >= w - st->corner_x && ry <= st->corner_y && top_right_enabled(&st->cfg)) {
+        return TP_ZONE_TOP_RIGHT;
+    }
+    if (rx <= st->side_edge && left_edge_enabled(&st->cfg)) {
+        return TP_ZONE_LEFT_EDGE;
+    }
+    if (rx >= w - st->side_edge && right_edge_enabled(&st->cfg)) {
+        return TP_ZONE_RIGHT_EDGE;
+    }
     return TP_ZONE_CENTER;
 }
 
@@ -63,15 +97,16 @@ const char *tp_zone_name(enum tp_zone z) {
     }
 }
 
-int tp_y_to_percent(const struct tp_state *st, double y, int min_pct) {
+int tp_y_to_percent(const struct tp_state *st, double y, int min_pct, int max_pct) {
+    if (max_pct < min_pct) max_pct = min_pct;
     double span = st->rail_bot - st->rail_top;
     if (span <= 1.0) return min_pct;
     double norm = (st->rail_bot - y) / span;
     if (norm < 0.0) norm = 0.0;
     if (norm > 1.0) norm = 1.0;
-    int pct = (int)(norm * 100.0 + 0.5);
+    int pct = (int)((double)min_pct + norm * (double)(max_pct - min_pct) + 0.5);
     if (pct < min_pct) pct = min_pct;
-    if (pct > 100) pct = 100;
+    if (pct > max_pct) pct = max_pct;
     return pct;
 }
 
@@ -103,12 +138,6 @@ static void emit_events(struct tp_state *st, const struct input_event *evs, size
     }
 }
 
-/*
- * After any swallowed touch (edge slide or hot-corner tap), uinput's kernel
- * MT state (ABS_MT_SLOT, ABS_MT_TOOL_TYPE, X, Y) may be stale compared to
- * the physical touchpad (e.g., stuck on MT_TOOL_PALM after a palm->edge->finger
- * sequence). Re-sync active slots inside the touch-begin SYN_REPORT frame.
- */
 static void emit_synced_stream(struct tp_state *st, bool include_pending) {
     if (!st->uinput_desynced) {
         if (include_pending && st->pending_len > 0) {
@@ -119,8 +148,6 @@ static void emit_synced_stream(struct tp_state *st, bool include_pending) {
         return;
     }
 
-    /* 1. Reset active slots' tool type & restore starting slot BEFORE any pending frames
-     *    so even the first SYN_REPORT inside st->pending sees MT_TOOL_FINGER, never stale PALM. */
     int start_slot = (include_pending && st->pending_len > 0)
                          ? st->pending_start_slot
                          : st->frame_start_slot;
@@ -137,13 +164,11 @@ static void emit_synced_stream(struct tp_state *st, bool include_pending) {
     pre_buf[pn++] = (struct input_event){ .type = EV_ABS, .code = ABS_MT_SLOT, .value = start_slot };
     emit_events(st, pre_buf, pn);
 
-    /* 2. Forward any buffered pending frames first */
     if (include_pending && st->pending_len > 0) {
         emit_events(st, st->pending, st->pending_len);
         st->pending_len = 0;
     }
 
-    /* 3. Forward current frame up to (but excluding) trailing SYN_REPORT */
     size_t body_len = st->frame_len;
     bool has_syn = (body_len > 0 &&
                     st->frame[body_len - 1].type == EV_SYN &&
@@ -153,7 +178,6 @@ static void emit_synced_stream(struct tp_state *st, bool include_pending) {
         emit_events(st, st->frame, body_len);
     }
 
-    /* 4. Inject ground-truth tool type & coords for every active slot before SYN_REPORT */
     struct input_event sync_buf[TP_MAX_SLOTS * 4 + 2];
     size_t n = 0;
     for (int i = 0; i < TP_MAX_SLOTS; i++) {
@@ -182,7 +206,6 @@ static bool append_frame_to_pending(struct tp_state *st) {
 }
 
 static void emit_clean_release(struct tp_state *st) {
-    /* Synthesize slot lifts + BTN_TOUCH=0 + BTN_LEFT=0 so virtual device never sticks */
     struct input_event rel[TP_MAX_SLOTS * 2 + 4];
     size_t n = 0;
     for (int i = 0; i < TP_MAX_SLOTS; i++) {
@@ -220,9 +243,40 @@ static void handle_syn_dropped(struct tp_state *st) {
     st->mode = TP_MODE_IDLE;
 }
 
+static void fire_corner_action(struct tp_state *st, enum tp_corner_action act, int64_t t_ms) {
+    if (act == TP_CORNER_PLAY_PAUSE) {
+        if (st->debug) fprintf(stderr, "[touchpad-edges] tap -> PLAY/PAUSE\n");
+        if (st->cb.play_pause) st->cb.play_pause(t_ms, st->cb.ctx);
+    } else if (act == TP_CORNER_MUTE) {
+        if (st->debug) fprintf(stderr, "[touchpad-edges] tap -> MUTE\n");
+        if (st->cb.toggle_mute) st->cb.toggle_mute(t_ms, st->cb.ctx);
+    }
+}
+
+static void start_edge_slide(struct tp_state *st, enum tp_edge_action act, int cur_y, int64_t t_ms) {
+    st->pending_len = 0;
+    st->uinput_desynced = true;
+    st->smooth_y = (double)cur_y;
+    st->last_sent_pct = -1;
+
+    if (act == TP_EDGE_VOLUME) {
+        st->mode = TP_MODE_VOL_SLIDE;
+        st->need_unmute = st->cfg.unmute_on_volume_slide;
+        st->pending_is_vol = true;
+        st->pending_pct = tp_y_to_percent(st, st->smooth_y, 0, st->cfg.volume_max_pct);
+    } else {
+        st->mode = TP_MODE_BRIGHT_SLIDE;
+        st->need_unmute = false;
+        st->pending_is_vol = false;
+        st->pending_pct = tp_y_to_percent(st, st->smooth_y, st->cfg.brightness_min_pct, 100);
+    }
+    st->pending_dirty = true;
+    tp_flush_slider(st, t_ms, true);
+}
+
 void tp_flush_slider(struct tp_state *st, int64_t now_ms, bool force) {
     if (!st->pending_dirty) return;
-    if (!force && (now_ms - st->last_send_ms) < TP_UPDATE_MIN_MS) return;
+    if (!force && (now_ms - st->last_send_ms) < (int64_t)st->cfg.update_min_ms) return;
 
     int pct = st->pending_pct;
     st->pending_dirty = false;
@@ -295,19 +349,17 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
             int dy = (s >= 0) ? (st->slot_y[s] - st->start_y) : 0;
             int64_t dur = t_ms - st->start_ms;
 
-            bool is_quick_tap = (dur <= TP_TAP_MAX_MS &&
-                                 abs(dx) <= TP_TAP_MAX_MOVE &&
-                                 abs(dy) <= TP_TAP_MAX_MOVE);
-            if (is_quick_tap && st->start_zone == TP_ZONE_TOP_LEFT) {
+            bool is_quick_tap = (dur <= (int64_t)st->cfg.tap_max_ms &&
+                                 abs(dx) <= st->cfg.tap_max_move &&
+                                 abs(dy) <= st->cfg.tap_max_move);
+            if (is_quick_tap && st->start_zone == TP_ZONE_TOP_LEFT && top_left_enabled(&st->cfg)) {
                 st->pending_len = 0;
                 st->uinput_desynced = true;
-                if (st->debug) fprintf(stderr, "[touchpad-edges] tap -> PLAY/PAUSE\n");
-                if (st->cb.play_pause) st->cb.play_pause(t_ms, st->cb.ctx);
-            } else if (is_quick_tap && st->start_zone == TP_ZONE_TOP_RIGHT) {
+                fire_corner_action(st, st->cfg.top_left_action, t_ms);
+            } else if (is_quick_tap && st->start_zone == TP_ZONE_TOP_RIGHT && top_right_enabled(&st->cfg)) {
                 st->pending_len = 0;
                 st->uinput_desynced = true;
-                if (st->debug) fprintf(stderr, "[touchpad-edges] tap -> MUTE\n");
-                if (st->cb.toggle_mute) st->cb.toggle_mute(t_ms, st->cb.ctx);
+                fire_corner_action(st, st->cfg.top_right_action, t_ms);
             } else {
                 emit_synced_stream(st, true);
             }
@@ -326,11 +378,11 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
 
         bool inward = false;
         if ((st->start_zone == TP_ZONE_LEFT_EDGE || st->start_zone == TP_ZONE_TOP_LEFT) &&
-            dx >= TP_INWARD_ESCAPE && adx > ady) inward = true;
+            dx >= st->cfg.inward_escape && adx > ady) inward = true;
         if ((st->start_zone == TP_ZONE_RIGHT_EDGE || st->start_zone == TP_ZONE_TOP_RIGHT) &&
-            dx <= -TP_INWARD_ESCAPE && adx > ady) inward = true;
+            dx <= -st->cfg.inward_escape && adx > ady) inward = true;
 
-        bool dwell_timeout = ((t_ms - st->start_ms) >= TP_PENDING_MAX_MS &&
+        bool dwell_timeout = ((t_ms - st->start_ms) >= (int64_t)st->cfg.pending_max_ms &&
                               st->start_zone != TP_ZONE_TOP_LEFT &&
                               st->start_zone != TP_ZONE_TOP_RIGHT);
 
@@ -340,34 +392,19 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
             break;
         }
 
-        /* Lock into Right Edge Dynamic 0–100% Volume Slider */
+        /* Lock into Right Edge Slider (if enabled) */
         if ((st->start_zone == TP_ZONE_RIGHT_EDGE || st->start_zone == TP_ZONE_TOP_RIGHT) &&
-            ady >= TP_SLIDE_START_Y && ady * 100 >= adx * 110) {
-            st->pending_len = 0;
-            st->uinput_desynced = true;
-            st->mode = TP_MODE_VOL_SLIDE;
-            st->smooth_y = (double)cur_y;
-            st->last_sent_pct = -1;
-            st->need_unmute = true;
-            st->pending_is_vol = true;
-            st->pending_pct = tp_y_to_percent(st, st->smooth_y, 0);
-            st->pending_dirty = true;
-            tp_flush_slider(st, t_ms, true);
+            right_edge_enabled(&st->cfg) &&
+            ady >= st->cfg.slide_start_y && ady * 100 >= adx * 110) {
+            start_edge_slide(st, st->cfg.right_edge_action, cur_y, t_ms);
             break;
         }
 
-        /* Lock into Left Edge Dynamic 1–100% Brightness Slider */
+        /* Lock into Left Edge Slider (if enabled) */
         if ((st->start_zone == TP_ZONE_LEFT_EDGE || st->start_zone == TP_ZONE_TOP_LEFT) &&
-            ady >= TP_SLIDE_START_Y && ady * 100 >= adx * 110) {
-            st->pending_len = 0;
-            st->uinput_desynced = true;
-            st->mode = TP_MODE_BRIGHT_SLIDE;
-            st->smooth_y = (double)cur_y;
-            st->last_sent_pct = -1;
-            st->pending_is_vol = false;
-            st->pending_pct = tp_y_to_percent(st, st->smooth_y, 1);
-            st->pending_dirty = true;
-            tp_flush_slider(st, t_ms, true);
+            left_edge_enabled(&st->cfg) &&
+            ady >= st->cfg.slide_start_y && ady * 100 >= adx * 110) {
+            start_edge_slide(st, st->cfg.left_edge_action, cur_y, t_ms);
             break;
         }
         break;
@@ -385,10 +422,11 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
                     ? st->primary_slot : first_slot;
         if (s < 0) break;
 
-        st->smooth_y = st->smooth_y * (1.0 - TP_EMA_ALPHA) + (double)st->slot_y[s] * TP_EMA_ALPHA;
+        double alpha = st->cfg.ema_alpha;
+        st->smooth_y = st->smooth_y * (1.0 - alpha) + (double)st->slot_y[s] * alpha;
         int pct = (st->mode == TP_MODE_VOL_SLIDE)
-            ? tp_y_to_percent(st, st->smooth_y, 0)
-            : tp_y_to_percent(st, st->smooth_y, 1);
+            ? tp_y_to_percent(st, st->smooth_y, 0, st->cfg.volume_max_pct)
+            : tp_y_to_percent(st, st->smooth_y, st->cfg.brightness_min_pct, 100);
 
         if (pct != st->last_sent_pct) {
             st->pending_pct = pct;
@@ -426,7 +464,6 @@ void tp_process_event(struct tp_state *st, const struct input_event *ev, int64_t
     if (st->frame_len < TP_FRAME_CAP) {
         st->frame[st->frame_len++] = *ev;
     } else if (ev->type == EV_SYN && ev->code == SYN_REPORT) {
-        /* Guarantee SYN_REPORT is never lost even if a frame ever hits TP_FRAME_CAP */
         st->frame[TP_FRAME_CAP - 1] = *ev;
     }
 

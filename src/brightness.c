@@ -11,12 +11,14 @@ struct bright_ctrl {
     sd_bus *bus;
     uint32_t max_val;
     int64_t last_reconnect_ms;
+    char dev_name[64];
 };
 
 static struct bright_ctrl g_bright = {
     .bus = NULL,
     .max_val = 19200,
     .last_reconnect_ms = -TP_BUS_RECONNECT_MS,
+    .dev_name = TP_BACKLIGHT_DEV,
 };
 
 static void drop_bus(void) {
@@ -26,14 +28,25 @@ static void drop_bus(void) {
     }
 }
 
-bool bright_init(void) {
-    FILE *f = fopen(TP_BACKLIGHT_MAX_SYS, "r");
-    if (f) {
-        unsigned long v = 0;
-        if (fscanf(f, "%lu", &v) == 1 && v > 0 && v <= UINT32_MAX) {
-            g_bright.max_val = (uint32_t)v;
+bool bright_init(const char *backlight_dev) {
+    if (backlight_dev && backlight_dev[0]) {
+        snprintf(g_bright.dev_name, sizeof(g_bright.dev_name), "%s", backlight_dev);
+    } else {
+        snprintf(g_bright.dev_name, sizeof(g_bright.dev_name), "%s", TP_BACKLIGHT_DEV);
+    }
+
+    char sys_path[128];
+    int n = snprintf(sys_path, sizeof(sys_path), "/sys/class/backlight/%s/max_brightness",
+                     g_bright.dev_name);
+    if (n > 0 && (size_t)n < sizeof(sys_path)) {
+        FILE *f = fopen(sys_path, "r");
+        if (f) {
+            unsigned long v = 0;
+            if (fscanf(f, "%lu", &v) == 1 && v > 0 && v <= UINT32_MAX) {
+                g_bright.max_val = (uint32_t)v;
+            }
+            fclose(f);
         }
-        fclose(f);
     }
     if (sd_bus_open_system(&g_bright.bus) < 0) {
         g_bright.bus = NULL;
@@ -106,7 +119,7 @@ void bright_set_percent(int pct, int64_t now_ms) {
             r = sd_bus_message_set_expect_reply(m, 0);
         }
         if (r >= 0) {
-            r = sd_bus_message_append(m, "ssu", "backlight", TP_BACKLIGHT_DEV, raw);
+            r = sd_bus_message_append(m, "ssu", "backlight", g_bright.dev_name, raw);
         }
         if (r >= 0) {
             r = sd_bus_send(g_bright.bus, m, NULL);

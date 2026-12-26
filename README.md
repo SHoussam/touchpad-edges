@@ -72,19 +72,22 @@ Measured directly on the live `systemd --user` service (`touchpad-edges.service`
 
 ```text
 touchpad-edges/
-├── config.h                         # Tunable device IDs, zone fractions, thresholds, timeouts
+├── config/
+│   └── config.conf                  # Well-documented default runtime config (installed to ~/.config/)
+├── config.h                         # Compile-time fallback defaults
 ├── Makefile                         # Build, static analysis, ASan/UBSan tests, install
 ├── src/
-│   ├── main.c                       # CLI (--debug, --test), signals, poll() event loop
+│   ├── main.c                       # CLI (--config, --print-config, --debug, --test), SIGHUP reload, poll()
+│   ├── runtime_config.c / .h        # Zero-malloc key=value config parser & validator
 │   ├── gesture.c / gesture.h        # Pure zero-I/O MT Type B edge-slider & hot-corner engine
 │   ├── evdev_uinput.c / .h          # Physical touchpad discovery & 1:1 uinput clone
 │   ├── audio.c / audio.h            # Persistent libpulse volume & mute controller
 │   ├── brightness.c / .h            # Persistent sd-bus NO_REPLY_EXPECTED backlight controller
 │   └── osd.c / osd.h                # Direct AF_UNIX Omarchy shell IPC
 ├── tests/
-│   └── test_gesture.c               # 10 unit/regression tests + 40,000-frame fuzz stress test
+│   └── test_gesture.c               # 13 unit/config/regression tests + 40,000-frame fuzz stress test
 ├── systemd/
-│   └── touchpad-edges.service       # User systemd service (MemoryHigh=32M, MemoryMax=48M)
+│   └── touchpad-edges.service       # User systemd service (ExecReload=SIGHUP, MemoryMax=48M)
 └── udev/
     └── 70-elan-touchpad-edges.rules # Targeted uaccess ACL (touchpad only, never keyboards)
 ```
@@ -105,8 +108,8 @@ touchpad-edges/
 
 ```bash
 make analyze   # GCC -fanalyzer + -Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion
-make test      # 10 unit/regression tests + 40,000-frame stress test under ASan + UBSan
-make install   # Installs ~/.local/bin/touchpad-edges and ~/.config/systemd/user/touchpad-edges.service
+make test      # 13 unit/config/regression tests + 40,000-frame stress test under ASan + UBSan
+make install   # Installs binary, systemd unit, and default ~/.config/touchpad-edges/config.conf (if missing)
 ```
 
 ### One-Time udev Permission Setup
@@ -124,24 +127,54 @@ systemctl --user enable --now touchpad-edges.service
 
 ---
 
-## Configuration & Tuning
+## Configuration & Disabling Modules
 
-All geometry, sensitivity, and safety bounds live in [config.h](config.h):
+`touchpad-edges` reads a plain `key = value` runtime config file at **`~/.config/touchpad-edges/config.conf`** (or `$XDG_CONFIG_HOME/touchpad-edges/config.conf`, or `--config <path>`). If the file is missing, it falls back cleanly to built-in defaults in [config.h](config.h). See the fully documented template in [config/config.conf](config/config.conf).
 
-| Constant | Default | Description |
+### Disabling Individual Parts
+Every zone and backend can be toggled independently — turning a zone off returns that area immediately to normal touchpad input with zero latency:
+
+```ini
+[modules]
+enable_right_edge = true    # Disable right edge slider
+enable_left_edge  = true    # Disable left edge slider
+enable_top_left   = true    # Disable top-left corner tap
+enable_top_right  = true    # Disable top-right corner tap
+enable_osd        = true    # Disable Omarchy OSD popups (silent mode)
+enable_audio      = true    # Disable PipeWire/libpulse backend (restart to toggle)
+enable_brightness = true    # Disable systemd-logind D-Bus backend (restart to toggle)
+```
+
+### Remapping Actions & Tuning Feel
+
+| Key | Default | Allowed Values / Range |
 |---|---|---|
-| `TP_TARGET_VENDOR` / `TP_TARGET_PRODUCT` | `0x04f3` / `0x3215` | Physical I2C touchpad USB/HID IDs |
-| `TP_BACKLIGHT_DEV` | `"intel_backlight"` | Backlight device under `/sys/class/backlight/` |
-| `TP_SIDE_EDGE_FRAC` | `0.140` (~17.2 mm) | Left/right slider strip width fraction |
-| `TP_CORNER_X_FRAC` / `TP_CORNER_Y_FRAC` | `0.175` / `0.270` | Top hot-corner width/height fractions |
-| `TP_RAIL_MARGIN_FRAC` | `0.080` (~6.0 mm) | Top/bottom bezel margin for 0% and 100% |
-| `TP_SLIDE_START_Y` | `65` (~2.1 mm) | Vertical travel needed to lock into a slider |
-| `TP_EMA_ALPHA` | `0.48` | Exponential smoothing factor (lower = smoother, higher = snappier) |
+| `right_edge_action` / `left_edge_action` | `volume` / `brightness` | `volume`, `brightness`, `none` |
+| `top_left_action` / `top_right_action` | `play_pause` / `mute` | `play_pause`, `mute`, `none` |
+| `brightness_min_percent` | `1` | `1..50` (floor at bottom of rail) |
+| `volume_max_percent` | `100` | `10..150` (ceiling at top of rail) |
+| `unmute_on_volume_slide` | `true` | `true` / `false` |
+| `side_edge_width` | `0.140` (~17.2 mm) | `0.02..0.35` |
+| `corner_width` / `corner_height` | `0.175` / `0.270` | `0.05..0.35` / `0.05..0.45` |
+| `rail_margin` | `0.080` (~6.0 mm) | `0.00..0.25` |
+| `slide_start_threshold` | `65` (~2.1 mm) | `10..400` sensor units |
+| `smoothing_alpha` | `0.48` | `0.05..1.00` (lower = smoother) |
+| `device_vendor` / `device_product` | `0x04f3` / `0x3215` | Startup-only (restart service) |
+| `backlight_device` | `intel_backlight` | Startup-only (`/sys/class/backlight/*`) |
 
-After editing `config.h`, rebuild and restart:
+### Live Hot-Reload (No Recompile, No Restart)
+
+After editing `~/.config/touchpad-edges/config.conf`, apply changes live without dropping your touchpad grab:
 
 ```bash
-make install && systemctl --user restart touchpad-edges.service
+# Verify your parsed config first
+touchpad-edges --print-config
+
+# Live reload [modules], [actions], [geometry], and [feel] via SIGHUP
+systemctl --user reload touchpad-edges.service
+
+# Full restart (only needed if you changed [hardware] or enable_audio / enable_brightness)
+systemctl --user restart touchpad-edges.service
 ```
 
 ---

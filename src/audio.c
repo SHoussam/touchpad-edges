@@ -53,7 +53,7 @@ static void pa_sink_info_cb(pa_context *c, const pa_sink_info *i, int eol, void 
     pa_volume_t avg = pa_cvolume_avg(&i->volume);
     int pct = (int)(((uint64_t)avg * 100ULL + ((uint64_t)PA_VOLUME_NORM / 2ULL)) / (uint64_t)PA_VOLUME_NORM);
     if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
+    if (pct > 150) pct = 150;
     a->vol_pct = pct;
 }
 
@@ -173,7 +173,7 @@ void audio_shutdown(void) {
 void audio_set_volume(int pct, bool ensure_unmute, int64_t now_ms) {
     if (!g_audio.ml) return;
     if (pct < 0) pct = 0;
-    if (pct > 100) pct = 100;
+    if (pct > 150) pct = 150;
 
     pa_threaded_mainloop_lock(g_audio.ml);
     ensure_connected_locked(&g_audio, now_ms);
