@@ -1,0 +1,23 @@
+name: C Build, Static Analysis & ASan/UBSan Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc make pkg-config libpulse-dev libsystemd-dev
+      - name: Static analysis (GCC -fanalyzer -Werror)
+        run: make analyze
+      - name: Unit & 40,000-frame ASan/UBSan stress tests
+        run: make test
+      - name: Release build
+        run: make
