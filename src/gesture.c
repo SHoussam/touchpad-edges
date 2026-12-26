@@ -119,14 +119,23 @@ static void emit_synced_stream(struct tp_state *st, bool include_pending) {
         return;
     }
 
-    /* 1. Restore the slot selector that was active before the first forwarded event */
+    /* 1. Reset active slots' tool type & restore starting slot BEFORE any pending frames
+     *    so even the first SYN_REPORT inside st->pending sees MT_TOOL_FINGER, never stale PALM. */
     int start_slot = (include_pending && st->pending_len > 0)
                          ? st->pending_start_slot
                          : st->frame_start_slot;
-    struct input_event slot_ev = {
-        .type = EV_ABS, .code = ABS_MT_SLOT, .value = start_slot
-    };
-    emit_events(st, &slot_ev, 1);
+    struct input_event pre_buf[TP_MAX_SLOTS * 2 + 1];
+    size_t pn = 0;
+    for (int i = 0; i < TP_MAX_SLOTS; i++) {
+        if (!st->slot_active[i]) continue;
+        pre_buf[pn++] = (struct input_event){ .type = EV_ABS, .code = ABS_MT_SLOT, .value = i };
+        pre_buf[pn++] = (struct input_event){
+            .type = EV_ABS, .code = ABS_MT_TOOL_TYPE,
+            .value = st->slot_palm[i] ? MT_TOOL_PALM : MT_TOOL_FINGER
+        };
+    }
+    pre_buf[pn++] = (struct input_event){ .type = EV_ABS, .code = ABS_MT_SLOT, .value = start_slot };
+    emit_events(st, pre_buf, pn);
 
     /* 2. Forward any buffered pending frames first */
     if (include_pending && st->pending_len > 0) {

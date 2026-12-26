@@ -41,6 +41,7 @@
 #define TP_OSD_TIMEOUT_US    5000    /* 5 ms hard cap on Omarchy socket I/O */
 #define TP_SOCK_RESCAN_MS    2000    /* min interval between runtime dir scans */
 #define TP_PA_RECONNECT_MS   2000    /* min interval between PA reconnect attempts */
+#define TP_BUS_RECONNECT_MS  2000    /* min interval between D-Bus reconnect attempts */
 #define TP_PA_SELF_ECHO_MS   180     /* ignore own sink change echo during slide */
 
 #endif /* TOUCHPAD_EDGES_CONFIG_H */

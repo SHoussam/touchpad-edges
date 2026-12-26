@@ -165,7 +165,16 @@ int main(void) {
     touch_up(&st, 0, 3720);
     assert(m.saw_finger_resync == true);
 
-    /* 9. 40,000-frame fuzz stress test under ASan/UBSan */
+    /* 9. Regression: Swallowed edge tap -> Edge-inward-escape MUST resync before pending flush */
+    touch_down(&st, 0, 23, 3700, 200, 3800);
+    touch_up(&st, 0, 3860); /* swallowed top-right mute tap -> uinput_desynced = true */
+    m.saw_finger_resync = false;
+    touch_down(&st, 0, 24, 150, 1200, 3900);  /* enters PENDING on left edge */
+    touch_move(&st, 0, 360, 1200, 3920);      /* inward escape -> flushes pending with resync */
+    touch_up(&st, 0, 3940);
+    assert(m.saw_finger_resync == true);
+
+    /* 10. 40,000-frame fuzz stress test under ASan/UBSan */
     int64_t t = 4000;
     for (int i = 0; i < 10000; i++) {
         int x = (i * 997) % 3865;
@@ -177,6 +186,6 @@ int main(void) {
     }
     assert(st.mode == TP_MODE_IDLE);
 
-    printf("ALL 9 GESTURE TESTS + 40,000-FRAME ASAN/UBSAN STRESS PASSED!\n");
+    printf("ALL 10 GESTURE TESTS + 40,000-FRAME ASAN/UBSAN STRESS PASSED!\n");
     return 0;
 }

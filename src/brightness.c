@@ -10,11 +10,13 @@
 struct bright_ctrl {
     sd_bus *bus;
     uint32_t max_val;
+    int64_t last_reconnect_ms;
 };
 
 static struct bright_ctrl g_bright = {
     .bus = NULL,
     .max_val = 19200,
+    .last_reconnect_ms = -TP_BUS_RECONNECT_MS,
 };
 
 static void drop_bus(void) {
@@ -80,7 +82,8 @@ void bright_set_percent(int pct, int64_t now_ms) {
     if (pct < 1) pct = 1;
     if (pct > 100) pct = 100;
 
-    if (!g_bright.bus) {
+    if (!g_bright.bus && (now_ms - g_bright.last_reconnect_ms) >= TP_BUS_RECONNECT_MS) {
+        g_bright.last_reconnect_ms = now_ms;
         if (sd_bus_open_system(&g_bright.bus) < 0) {
             g_bright.bus = NULL;
         }
