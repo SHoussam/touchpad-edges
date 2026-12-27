@@ -14,8 +14,8 @@ Follow these steps carefully and verify each step before moving on:
    - Check that build tools and headers are installed: `gcc`, `make`, `pkg-config`, `git`, `libpulse`, and `libsystemd` (`pkg-config --cflags --libs libpulse libsystemd`).
    - If any build dependency is missing, tell me the exact package install command for my distro (Arch/Omarchy: `sudo pacman -S --needed base-devel pkgconf libpulse systemd-libs`; Ubuntu/Debian: `sudo apt install -y gcc make pkg-config libpulse-dev libsystemd-dev`; Fedora: `sudo dnf install -y gcc make pkgconf-pkg-config pulseaudio-libs-devel systemd-devel`) and install only after I confirm.
 
-2. Clone and verify the repository:
-   - Clone `https://github.com/SHoussam/touchpad-edges.git` into `~/.local/src/touchpad-edges` (or pull latest `main` if it already exists).
+2. Clone a pinned release tag and verify the repository:
+   - Clone a reviewed release tag (`git clone --branch v1.1.1 --depth 1 https://github.com/SHoussam/touchpad-edges.git ~/.local/src/touchpad-edges`) instead of an unpinned default branch.
    - Run `make analyze && make test` to verify zero compiler/analyzer warnings and passing unit + ASan/UBSan tests on my machine.
 
 3. Build and install:

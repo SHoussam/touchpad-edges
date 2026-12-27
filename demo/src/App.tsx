@@ -16,7 +16,7 @@ import { ScrollStorySection } from './components/ScrollStorySection'
 
 gsap.registerPlugin(ScrollTrigger)
 
-const INSTALL_CMD = `git clone https://github.com/SHoussam/touchpad-edges.git && cd touchpad-edges && make install`
+const INSTALL_CMD = `git clone --branch v1.1.1 --depth 1 https://github.com/SHoussam/touchpad-edges.git && cd touchpad-edges && ./install.sh`
 
 export default function App() {
   const pageRef = useRef<HTMLDivElement>(null)

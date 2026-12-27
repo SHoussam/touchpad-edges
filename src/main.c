@@ -23,6 +23,7 @@
 
 static volatile sig_atomic_t g_stop   = 0;
 static volatile sig_atomic_t g_reload = 0;
+static bool g_uinput_failed           = false;
 
 static void on_stop_signal(int sig) {
     (void)sig;
@@ -42,7 +43,11 @@ static int64_t now_ms(void) {
 
 static void cb_forward(const struct input_event *evs, size_t count, void *ctx) {
     int ufd = *(const int *)ctx;
-    evdev_write_all(ufd, evs, count * sizeof(struct input_event));
+    if (!evdev_write_all(ufd, evs, count * sizeof(struct input_event))) {
+        /* Fail safe: immediately release EVIOCGRAB so physical touchpad is never stuck */
+        g_uinput_failed = true;
+        g_stop = 1;
+    }
 }
 
 static void cb_set_volume(int pct, bool ensure_unmute, int64_t t_ms, void *ctx) {
@@ -316,10 +321,11 @@ int main(int argc, char **argv) {
         if (pr > 0 && (pfds[0].revents & POLLIN)) {
             int64_t t_ms = now_ms();
             for (;;) {
+                if (g_stop) break;
                 ssize_t n = read(src_fd, evbuf, sizeof(evbuf));
                 if (n > 0) {
                     size_t cnt = (size_t)n / sizeof(struct input_event);
-                    for (size_t i = 0; i < cnt; i++) {
+                    for (size_t i = 0; i < cnt && !g_stop; i++) {
                         tp_process_event(&st, &evbuf[i], t_ms);
                     }
                 } else {
@@ -330,6 +336,8 @@ int main(int argc, char **argv) {
                 }
             }
         }
+
+        if (g_stop) break;
 
         if (pr > 0 && (pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL))) {
             break;
@@ -350,6 +358,11 @@ int main(int argc, char **argv) {
     close(src_fd);
     bright_shutdown();
     audio_shutdown();
+
+    if (g_uinput_failed) {
+        fprintf(stderr, "touchpad-edges: released physical touchpad grab after virtual device write failure\n");
+        return 1;
+    }
 
     return 0;
 }

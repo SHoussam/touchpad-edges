@@ -21,7 +21,7 @@ static inline bool test_bit(const unsigned long *arr, unsigned int bit) {
     return ((arr[bit / BITS_PER_LONG] >> (bit % BITS_PER_LONG)) & 1UL) != 0;
 }
 
-void evdev_write_all(int fd, const void *buf, size_t len) {
+bool evdev_write_all(int fd, const void *buf, size_t len) {
     const uint8_t *p = (const uint8_t *)buf;
     while (len > 0) {
         ssize_t n = write(fd, p, len);
@@ -31,9 +31,15 @@ void evdev_write_all(int fd, const void *buf, size_t len) {
         } else if (n < 0 && errno == EINTR) {
             continue;
         } else {
-            break;
+            if (n < 0) {
+                perror("touchpad-edges: uinput write failed");
+            } else {
+                fprintf(stderr, "touchpad-edges: uinput write returned 0\n");
+            }
+            return false;
         }
     }
+    return true;
 }
 
 int evdev_find_touchpad(uint16_t vendor, uint16_t product, const char *name_substr,

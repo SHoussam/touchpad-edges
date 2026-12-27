@@ -131,13 +131,15 @@ touchpad-edges/
 
 ## Quick Install (Daemon + Universal udev + Omarchy Plugin)
 
-Works out of the box on **any Linux laptop** with a multitouch touchpad and `/sys/class/backlight/` (`auto` hardware detection):
+Works out of the box on **any Linux laptop** with a multitouch touchpad and `/sys/class/backlight/` (`auto` hardware detection). Clone a **pinned release tag** so you always install the exact reviewed revision:
 
 ```bash
-git clone https://github.com/SHoussam/touchpad-edges.git
+git clone --branch v1.1.1 --depth 1 https://github.com/SHoussam/touchpad-edges.git
 cd touchpad-edges
 ./install.sh
 ```
+
+> `install.sh` verifies that you are on an exact release tag before building or applying the udev rule (pass `--allow-unpinned` if installing a local development branch).
 
 ### Install with an AI Agent
 
