@@ -5,7 +5,7 @@ Copy the prompt below and paste it into any coding agent (**Antigravity**, **Cla
 ---
 
 ```text
-Install and set up Touchpad Edges (https://github.com/SHoussam/touchpad-edges) on my Linux machine so I can slide the right edge of my trackpad for Volume (0-100%), slide the left edge for Brightness (1-100%), tap the top-left corner for Media Play/Pause, and tap the top-right corner for Mute.
+Install and set up Touchpad Edges (https://github.com/SHoussam/touchpad-edges) on my Linux machine so I can slide the right edge of my trackpad for Volume (0-100%), slide the left edge for Brightness (1-100%), slide the top edge to seek media (MPRIS2, auto-bypassed when no seekable player is open), tap the top-left corner for Media Play/Pause, and tap the top-right corner for Mute.
 
 Follow these steps carefully and verify each step before moving on:
 
@@ -14,19 +14,21 @@ Follow these steps carefully and verify each step before moving on:
    - Check that build tools and headers are installed: `gcc`, `make`, `pkg-config`, `git`, `libpulse`, and `libsystemd` (`pkg-config --cflags --libs libpulse libsystemd`).
    - If any build dependency is missing, tell me the exact package install command for my distro (Arch/Omarchy: `sudo pacman -S --needed base-devel pkgconf libpulse systemd-libs`; Ubuntu/Debian: `sudo apt install -y gcc make pkg-config libpulse-dev libsystemd-dev`; Fedora: `sudo dnf install -y gcc make pkgconf-pkg-config pulseaudio-libs-devel systemd-devel`) and install only after I confirm.
 
-2. Clone a pinned release tag and verify the repository:
-   - Clone a reviewed release tag (`git clone --branch v1.1.1 --depth 1 https://github.com/SHoussam/touchpad-edges.git ~/.local/src/touchpad-edges`) instead of an unpinned default branch.
+2. Clone and check out an immutable reviewed 40-character commit SHA (never rely on a mutable tag or branch):
+   - Clone with `--no-checkout` (`git clone --no-checkout https://github.com/SHoussam/touchpad-edges.git ~/.local/src/touchpad-edges`), then check out the exact immutable reviewed commit SHA (`git -C ~/.local/src/touchpad-edges checkout --detach 32a12773e2ecf5494e845a4ebcba8ec411f8797d`).
+   - Verify `git -C ~/.local/src/touchpad-edges rev-parse --verify HEAD^{commit}` matches `32a12773e2ecf5494e845a4ebcba8ec411f8797d` and `git status --porcelain` is empty.
    - Run `make analyze && make test` to verify zero compiler/analyzer warnings and passing unit + ASan/UBSan tests on my machine.
 
 3. Build and install:
    - Run `make install` to install `~/.local/bin/touchpad-edges`, `~/.config/systemd/user/touchpad-edges.service`, and the default `~/.config/touchpad-edges/config.conf` (which uses `auto` hardware detection for any touchpad and backlight).
-   - Install the targeted universal udev rule (`udev/70-touchpad-edges.rules`) into `/etc/udev/rules.d/70-touchpad-edges.rules` (numbered 70 so systemd's `73-seat-late.rules` applies `uaccess` ONLY to physical touchpads, never keyboards, without adding me to the `input` group), then reload and trigger udev:
+   - Verify the SHA-256 of the targeted universal udev rule (`udev/70-touchpad-edges.rules`) before running `sudo` (numbered 70 so systemd's `73-seat-late.rules` applies `uaccess` ONLY to physical touchpads, never keyboards, without adding me to the `input` group), then install, reload, and trigger udev:
      ```bash
+     echo "045f8262202f91b6880c69dae59030ecef367cfcbede142ef819dc62f9a7bbed  udev/70-touchpad-edges.rules" | sha256sum -c -
      sudo install -Dm644 udev/70-touchpad-edges.rules /etc/udev/rules.d/70-touchpad-edges.rules
      sudo udevadm control --reload-rules
      sudo udevadm trigger --subsystem-match=input
      ```
-   - Enable and start the user service: `systemctl --user enable --now touchpad-edges.service`.
+   - Enable and restart the user service: `systemctl --user enable touchpad-edges.service && systemctl --user restart touchpad-edges.service`.
 
 4. Verify it is live and healthy:
    - Check `systemctl --user status touchpad-edges.service --no-pager` and `journalctl --user -u touchpad-edges.service -n 10 --no-pager`.

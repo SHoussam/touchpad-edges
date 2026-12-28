@@ -45,7 +45,7 @@ Designed around the `ELAN0524:00 04F3:3215` Precision Touchpad (`123.0 × 74.7 m
 |---|---|---|
 | **Right edge slide** | Right ~17.2 mm strip (full height) | Dynamic **0–100% Volume** mapped directly to vertical rail height (~6 mm top/bottom margins) |
 | **Left edge slide** | Left ~17.2 mm strip (full height) | Dynamic **1–100% Brightness** mapped directly to vertical rail height (floors at 1% so the screen never blacks out) |
-| **Top edge slide** | Top ~13.4 mm strip (between corners) | Horizontal **Media Seek** (`MPRIS2`) — slide right to seek forward, left to scrub backward |
+| **Top edge slide** | Top ~13.4 mm strip (between corners) | Horizontal **Media Seek** (`MPRIS2`) — slide right to seek forward, left to scrub backward (auto-bypasses to normal touchpad when no seekable player is open) |
 | **Top-Left quick tap** | Top-left ~21.5 × 20.2 mm | Instant **Media Play / Pause** |
 | **Top-Right quick tap** | Top-right ~21.5 × 20.2 mm | Instant **Audio Mute Toggle** |
 
@@ -66,7 +66,7 @@ Instead of shelling out to `wpctl`, `brightnessctl`, `playerctl`, or `omarchy-os
 | **Input Intercept & Clone** | `evdev` (`EVIOCGRAB`) + 1:1 `/dev/uinput` (`BUS_VIRTUAL`) passthrough with MT Type B state resync | ~5 µs |
 | **Volume & Mute** | Persistent `libpulse` (`pa_threaded_mainloop`) connection to PipeWire-Pulse | ~0.2 ms |
 | **Display Brightness** | Persistent `sd-bus` (`NO_REPLY_EXPECTED`) calls to `org.freedesktop.login1.Session.SetBrightness` | ~0.4 ms |
-| **Media Seek** | Persistent session `sd-bus` (`NO_REPLY_EXPECTED`) calls to `org.mpris.MediaPlayer2.Player.Seek` | ~0.3 ms |
+| **Media Seek** | Persistent session `sd-bus` (`NameOwnerChanged` passive tracking + `NO_REPLY_EXPECTED` `Seek`) | ~0.3 ms |
 | **OSD & Play/Pause** | Direct `AF_UNIX` socket IPC to `$XDG_RUNTIME_DIR/omarchy-shell-*.sock` (5 ms hard timeout) | ~0.76 ms |
 
 ### Memory Safety & Live Benchmarks (2h 42m Soak)
@@ -110,13 +110,15 @@ touchpad-edges/
 │   ├── evdev_uinput.c / .h          # Physical touchpad discovery & 1:1 uinput clone
 │   ├── audio.c / audio.h            # Persistent libpulse volume & mute controller
 │   ├── brightness.c / .h            # Persistent sd-bus NO_REPLY_EXPECTED backlight controller
+│   ├── media.c / media.h            # Non-blocking async sd-bus MPRIS2 media seek controller
 │   └── osd.c / osd.h                # Direct AF_UNIX Omarchy shell IPC
 ├── tests/
-│   └── test_gesture.c               # 13 unit/config/regression tests + 40,000-frame fuzz stress test
+│   ├── test_gesture.c               # 17 unit/config/regression tests + 40,000-frame fuzz stress test
+│   └── test_media.c                 # Media/brightness disabled-guard & OSD overflow/format tests
 ├── systemd/
 │   └── touchpad-edges.service       # User systemd service (ExecReload=SIGHUP, MemoryMax=48M)
 └── udev/
-    └── 70-elan-touchpad-edges.rules # Targeted uaccess ACL (touchpad only, never keyboards)
+    └── 70-touchpad-edges.rules      # Targeted uaccess ACL (touchpad only, never keyboards)
 ```
 
 ---
@@ -133,15 +135,17 @@ touchpad-edges/
 
 ## Quick Install (Daemon + Universal udev + Omarchy Plugin)
 
-Works out of the box on **any Linux laptop** with a multitouch touchpad and `/sys/class/backlight/` (`auto` hardware detection). Clone a **pinned release tag** so you always install the exact reviewed revision:
+Works out of the box on **any Linux laptop** with a multitouch touchpad and `/sys/class/backlight/` (`auto` hardware detection). Because Git tags are mutable, always check out an **immutable 40-character reviewed commit SHA** (never a bare branch or tag) and pass it to `./install.sh --expect-commit`:
 
 ```bash
-git clone --branch v1.1.1 --depth 1 https://github.com/SHoussam/touchpad-edges.git
+REVIEWED_SHA="32a12773e2ecf5494e845a4ebcba8ec411f8797d"
+git clone --no-checkout https://github.com/SHoussam/touchpad-edges.git
 cd touchpad-edges
-./install.sh
+git checkout --detach "$REVIEWED_SHA"
+./install.sh --expect-commit "$REVIEWED_SHA"
 ```
 
-> `install.sh` verifies that you are on an exact release tag before building or applying the udev rule (pass `--allow-unpinned` if installing a local development branch).
+> `install.sh` **fails closed** by default: it refuses to build or run `sudo` unless executed from a clean Git checkout matching the exact 40-character `--expect-commit` SHA **and** `udev/70-touchpad-edges.rules` matches its pinned SHA-256 (`045f8262202f91b6880c69dae59030ecef367cfcbede142ef819dc62f9a7bbed`). Non-Git archives and arbitrary local tags are rejected; pass `--allow-unpinned` only for local development builds, and `--daemon-only` if the Omarchy plugin is already managed by the marketplace.
 
 ### Install with an AI Agent
 
@@ -151,7 +155,7 @@ Or build and verify manually:
 
 ```bash
 make analyze   # GCC -fanalyzer + -Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion
-make test      # 13 unit/config/regression tests + 40,000-frame stress test under ASan + UBSan
+make test      # 17 gesture/config tests + 5 media/brightness guard tests + 40,000-frame ASan/UBSan stress
 make install   # Installs binary, systemd unit, and default ~/.config/touchpad-edges/config.conf (if missing)
 ```
 
@@ -160,10 +164,12 @@ make install   # Installs binary, systemd unit, and default ~/.config/touchpad-e
 The universal rule is numbered **`70-`** (before systemd's `73-seat-late.rules`) so `uaccess` applies automatically to any physical touchpad without adding your user to the `input` group (keeping keyboards protected). It also tags the `BUS_VIRTUAL` clone as `ID_INPUT_TOUCHPAD_INTEGRATION="internal"` so `libinput` preserves `disable_while_typing`:
 
 ```bash
-sudo cp udev/70-touchpad-edges.rules /etc/udev/rules.d/
+echo "045f8262202f91b6880c69dae59030ecef367cfcbede142ef819dc62f9a7bbed  udev/70-touchpad-edges.rules" | sha256sum -c -
+sudo install -Dm644 udev/70-touchpad-edges.rules /etc/udev/rules.d/70-touchpad-edges.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=input
-systemctl --user enable --now touchpad-edges.service
+systemctl --user enable touchpad-edges.service
+systemctl --user restart touchpad-edges.service
 ```
 
 ### Omarchy Shell Plugin (`io.github.shoussam.touchpad-edges`)

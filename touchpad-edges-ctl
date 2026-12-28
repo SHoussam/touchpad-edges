@@ -8,7 +8,8 @@ CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/touchpad-edges"
 CFG_FILE="$CFG_DIR/config.conf"
 SERVICE="touchpad-edges.service"
 BIN_PATH="$HOME/.local/bin/touchpad-edges"
-INSTALL_CMD='git clone --branch v1.1.1 --depth 1 https://github.com/SHoussam/touchpad-edges.git && cd touchpad-edges && ./install.sh'
+PINNED_COMMIT='32a12773e2ecf5494e845a4ebcba8ec411f8797d'
+INSTALL_CMD="git clone --no-checkout https://github.com/SHoussam/touchpad-edges.git && cd touchpad-edges && git checkout --detach ${PINNED_COMMIT} && ./install.sh --daemon-only --expect-commit ${PINNED_COMMIT}"
 
 is_installed() {
   [[ -x "$BIN_PATH" ]] || command -v touchpad-edges >/dev/null 2>&1
