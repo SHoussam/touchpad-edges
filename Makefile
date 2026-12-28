@@ -9,7 +9,7 @@ INSTALL_BIN  := $(HOME)/.local/bin/$(TARGET)
 INSTALL_UNIT := $(HOME)/.config/systemd/user/$(TARGET).service
 INSTALL_CFG  := $(HOME)/.config/$(TARGET)/config.conf
 
-SRCS := src/main.c src/runtime_config.c src/evdev_uinput.c src/gesture.c src/audio.c src/brightness.c src/osd.c
+SRCS := src/main.c src/runtime_config.c src/evdev_uinput.c src/gesture.c src/audio.c src/brightness.c src/media.c src/osd.c
 OBJS := $(SRCS:.c=.o)
 
 .PHONY: all install analyze test clean

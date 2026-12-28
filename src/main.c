@@ -4,6 +4,7 @@
 #include "config.h"
 #include "evdev_uinput.h"
 #include "gesture.h"
+#include "media.h"
 #include "osd.h"
 #include "runtime_config.h"
 
@@ -60,6 +61,11 @@ static void cb_set_brightness(int pct, int64_t t_ms, void *ctx) {
     bright_set_percent(pct, t_ms);
 }
 
+static void cb_seek_media(int64_t delta_us, int64_t t_ms, void *ctx) {
+    (void)ctx;
+    media_seek(delta_us, t_ms);
+}
+
 static void cb_toggle_mute(int64_t t_ms, void *ctx) {
     (void)ctx;
     audio_toggle_mute(t_ms);
@@ -95,9 +101,10 @@ static int run_hardware_test(int src_fd, const char *dev_path, const struct tp_c
            ax.minimum, ax.maximum, ax.resolution, w_mm,
            ay.minimum, ay.maximum, ay.resolution, h_mm);
     printf("Max Fingers: %d simultaneous slots\n", aslot.maximum - aslot.minimum + 1);
-    printf("Zones      : L=%s(%s) R=%s(%s) TL=%s(%s) TR=%s(%s)\n",
+    printf("Zones      : L=%s(%s) R=%s(%s) T=%s(%s) TL=%s(%s) TR=%s(%s)\n",
            cfg->enable_left_edge  ? "on" : "off", tp_edge_action_name(cfg->left_edge_action),
            cfg->enable_right_edge ? "on" : "off", tp_edge_action_name(cfg->right_edge_action),
+           cfg->enable_top_edge   ? "on" : "off", tp_top_edge_action_name(cfg->top_edge_action),
            cfg->enable_top_left   ? "on" : "off", tp_corner_action_name(cfg->top_left_action),
            cfg->enable_top_right  ? "on" : "off", tp_corner_action_name(cfg->top_right_action));
     printf("Touch edges/corners/1-5 fingers. Press Ctrl+C to exit.\n\n");
@@ -242,6 +249,7 @@ int main(int argc, char **argv) {
 
     if (cfg.enable_audio)      (void)audio_init();
     if (cfg.enable_brightness) (void)bright_init(cfg.backlight_dev);
+    if (cfg.enable_media)      (void)media_init();
     osd_init(cfg.enable_osd);
 
     usleep(100000);
@@ -251,6 +259,7 @@ int main(int argc, char **argv) {
         (void)ioctl(ufd, UI_DEV_DESTROY);
         close(ufd);
         close(src_fd);
+        media_shutdown();
         bright_shutdown();
         audio_shutdown();
         return 1;
@@ -261,6 +270,7 @@ int main(int argc, char **argv) {
         .forward        = cb_forward,
         .set_volume     = cb_set_volume,
         .set_brightness = cb_set_brightness,
+        .seek_media     = cb_seek_media,
         .toggle_mute    = cb_toggle_mute,
         .play_pause     = cb_play_pause,
         .ctx            = &ufd,
@@ -268,10 +278,11 @@ int main(int argc, char **argv) {
     tp_state_init(&st, abs_x.minimum, abs_x.maximum, abs_y.minimum, abs_y.maximum, &cfg, cb, debug);
 
     fprintf(stderr,
-            "touchpad-edges: active on %s (cfg:%s | L:%s R:%s TL:%s TR:%s OSD:%s)\n",
+            "touchpad-edges: active on %s (cfg:%s | L:%s R:%s T:%s TL:%s TR:%s OSD:%s)\n",
             dev_path, cfg_loaded ? cfg_path : "defaults",
             cfg.enable_left_edge  ? tp_edge_action_name(cfg.left_edge_action)   : "off",
             cfg.enable_right_edge ? tp_edge_action_name(cfg.right_edge_action)  : "off",
+            cfg.enable_top_edge   ? tp_top_edge_action_name(cfg.top_edge_action) : "off",
             cfg.enable_top_left   ? tp_corner_action_name(cfg.top_left_action)  : "off",
             cfg.enable_top_right  ? tp_corner_action_name(cfg.top_right_action) : "off",
             cfg.enable_osd ? "on" : "off");
@@ -287,28 +298,42 @@ int main(int argc, char **argv) {
             tp_state_apply_config(&st, &new_cfg);
             osd_set_enabled(new_cfg.enable_osd);
             fprintf(stderr,
-                    "touchpad-edges: reloaded %s (L:%s R:%s TL:%s TR:%s OSD:%s)\n",
+                    "touchpad-edges: reloaded %s (L:%s R:%s T:%s TL:%s TR:%s OSD:%s)\n",
                     reloaded ? cfg_path : "defaults",
                     new_cfg.enable_left_edge  ? tp_edge_action_name(new_cfg.left_edge_action)   : "off",
                     new_cfg.enable_right_edge ? tp_edge_action_name(new_cfg.right_edge_action)  : "off",
+                    new_cfg.enable_top_edge   ? tp_top_edge_action_name(new_cfg.top_edge_action) : "off",
                     new_cfg.enable_top_left   ? tp_corner_action_name(new_cfg.top_left_action)  : "off",
                     new_cfg.enable_top_right  ? tp_corner_action_name(new_cfg.top_right_action) : "off",
                     new_cfg.enable_osd ? "on" : "off");
         }
 
-        struct pollfd pfds[2];
+        struct pollfd pfds[3];
         nfds_t nfds = 1;
         pfds[0].fd = src_fd;
         pfds[0].events = POLLIN;
         pfds[0].revents = 0;
 
+        int bright_idx = -1;
         short bev = 0;
         int bfd = bright_poll_fd(&bev);
         if (bfd >= 0) {
-            pfds[1].fd = bfd;
-            pfds[1].events = bev;
-            pfds[1].revents = 0;
-            nfds = 2;
+            bright_idx = (int)nfds;
+            pfds[nfds].fd = bfd;
+            pfds[nfds].events = bev;
+            pfds[nfds].revents = 0;
+            nfds++;
+        }
+
+        int media_idx = -1;
+        short mev = 0;
+        int mfd = media_poll_fd(&mev);
+        if (mfd >= 0) {
+            media_idx = (int)nfds;
+            pfds[nfds].fd = mfd;
+            pfds[nfds].events = mev;
+            pfds[nfds].revents = 0;
+            nfds++;
         }
 
         int timeout_ms = st.pending_dirty ? st.cfg.update_min_ms : -1;
@@ -343,8 +368,11 @@ int main(int argc, char **argv) {
             break;
         }
 
-        if (nfds == 2 && pfds[1].revents != 0) {
-            bright_on_poll(pfds[1].revents);
+        if (bright_idx >= 0 && pfds[bright_idx].revents != 0) {
+            bright_on_poll(pfds[bright_idx].revents);
+        }
+        if (media_idx >= 0 && pfds[media_idx].revents != 0) {
+            media_on_poll(pfds[media_idx].revents);
         }
 
         if (st.pending_dirty) {
@@ -356,6 +384,7 @@ int main(int argc, char **argv) {
     (void)ioctl(ufd, UI_DEV_DESTROY);
     close(ufd);
     close(src_fd);
+    media_shutdown();
     bright_shutdown();
     audio_shutdown();
 

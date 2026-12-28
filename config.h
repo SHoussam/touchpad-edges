@@ -20,9 +20,11 @@
 #define TP_CORNER_X_FRAC     0.175   /* ~21.5 mm wide  */
 #define TP_CORNER_Y_FRAC     0.270   /* ~20.2 mm tall  */
 #define TP_SIDE_EDGE_FRAC    0.140   /* ~17.2 mm left/right strip */
+#define TP_TOP_EDGE_FRAC     0.180   /* ~13.4 mm top strip */
 
 /* Vertical 0–100% rail bezel margins (top 8% = 100%, bottom 8% = 0%/1%) */
 #define TP_RAIL_MARGIN_FRAC  0.080   /* ~6.0 mm top/bottom margin */
+#define TP_SEEK_RANGE_SEC    90      /* full top-rail swipe seeks +/- 90 seconds */
 
 /* Movement thresholds in sensor units (~31.4 units/mm) */
 #define TP_SLIDE_START_Y     65      /* ~2.1 mm vertical travel locks into slider */

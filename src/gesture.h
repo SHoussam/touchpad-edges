@@ -14,6 +14,7 @@ enum tp_zone {
     TP_ZONE_TOP_RIGHT,
     TP_ZONE_LEFT_EDGE,
     TP_ZONE_RIGHT_EDGE,
+    TP_ZONE_TOP_EDGE,
 };
 
 enum tp_mode {
@@ -22,12 +23,14 @@ enum tp_mode {
     TP_MODE_PASSTHROUGH,
     TP_MODE_VOL_SLIDE,
     TP_MODE_BRIGHT_SLIDE,
+    TP_MODE_SEEK_SLIDE,
 };
 
 struct tp_callbacks {
     void (*forward)(const struct input_event *evs, size_t count, void *ctx);
     void (*set_volume)(int pct, bool ensure_unmute, int64_t now_ms, void *ctx);
     void (*set_brightness)(int pct, int64_t now_ms, void *ctx);
+    void (*seek_media)(int64_t delta_us, int64_t now_ms, void *ctx);
     void (*toggle_mute)(int64_t now_ms, void *ctx);
     void (*play_pause)(int64_t now_ms, void *ctx);
     void *ctx;
@@ -35,8 +38,9 @@ struct tp_callbacks {
 
 struct tp_state {
     int min_x, max_x, min_y, max_y;
-    int corner_x, corner_y, side_edge;
+    int corner_x, corner_y, side_edge, top_edge;
     double rail_top, rail_bot;
+    double seek_sec_per_unit;
 
     struct tp_config cfg;
 
@@ -62,10 +66,14 @@ struct tp_state {
     int start_x, start_y;
     int64_t start_ms;
     double smooth_y;
+    double smooth_x;
+    double seek_anchor_x;
 
     int last_sent_pct;
     int pending_pct;
+    int64_t pending_seek_us;
     bool pending_is_vol;
+    bool pending_is_seek;
     bool pending_dirty;
     bool need_unmute;
     int64_t last_send_ms;

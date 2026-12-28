@@ -17,19 +17,27 @@ enum tp_corner_action {
     TP_CORNER_MUTE,
 };
 
+enum tp_top_edge_action {
+    TP_TOP_EDGE_NONE = 0,
+    TP_TOP_EDGE_SEEK,
+};
+
 struct tp_config {
     /* Feature toggles (disable any part cleanly) */
     bool enable_right_edge;
     bool enable_left_edge;
+    bool enable_top_edge;
     bool enable_top_left;
     bool enable_top_right;
     bool enable_osd;
     bool enable_audio;
     bool enable_brightness;
+    bool enable_media;
 
     /* Zone actions */
     enum tp_edge_action right_edge_action;
     enum tp_edge_action left_edge_action;
+    enum tp_top_edge_action top_edge_action;
     enum tp_corner_action top_left_action;
     enum tp_corner_action top_right_action;
 
@@ -37,9 +45,11 @@ struct tp_config {
     int brightness_min_pct;
     int volume_max_pct;
     bool unmute_on_volume_slide;
+    int seek_range_sec;
 
     /* Geometry (fractions of touchpad width / height) */
     double side_edge_frac;
+    double top_edge_frac;
     double corner_x_frac;
     double corner_y_frac;
     double rail_margin_frac;
@@ -69,5 +79,6 @@ void tp_config_print(const struct tp_config *cfg, const char *source_path);
 
 const char *tp_edge_action_name(enum tp_edge_action a);
 const char *tp_corner_action_name(enum tp_corner_action a);
+const char *tp_top_edge_action_name(enum tp_top_edge_action a);
 
 #endif /* TOUCHPAD_EDGES_RUNTIME_CONFIG_H */

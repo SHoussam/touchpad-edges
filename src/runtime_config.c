@@ -15,22 +15,27 @@ void tp_config_defaults(struct tp_config *cfg) {
 
     cfg->enable_right_edge = true;
     cfg->enable_left_edge  = true;
+    cfg->enable_top_edge   = true;
     cfg->enable_top_left   = true;
     cfg->enable_top_right  = true;
     cfg->enable_osd        = true;
     cfg->enable_audio      = true;
     cfg->enable_brightness = true;
+    cfg->enable_media      = true;
 
     cfg->right_edge_action = TP_EDGE_VOLUME;
     cfg->left_edge_action  = TP_EDGE_BRIGHTNESS;
+    cfg->top_edge_action   = TP_TOP_EDGE_SEEK;
     cfg->top_left_action   = TP_CORNER_PLAY_PAUSE;
     cfg->top_right_action  = TP_CORNER_MUTE;
 
     cfg->brightness_min_pct     = 1;
     cfg->volume_max_pct         = 100;
     cfg->unmute_on_volume_slide = true;
+    cfg->seek_range_sec         = TP_SEEK_RANGE_SEC;
 
     cfg->side_edge_frac   = TP_SIDE_EDGE_FRAC;
+    cfg->top_edge_frac    = TP_TOP_EDGE_FRAC;
     cfg->corner_x_frac    = TP_CORNER_X_FRAC;
     cfg->corner_y_frac    = TP_CORNER_Y_FRAC;
     cfg->rail_margin_frac = TP_RAIL_MARGIN_FRAC;
@@ -152,6 +157,18 @@ static bool parse_corner_action(const char *val, enum tp_corner_action *out) {
     return false;
 }
 
+static bool parse_top_edge_action(const char *val, enum tp_top_edge_action *out) {
+    if (strcasecmp(val, "none") == 0 || strcasecmp(val, "off") == 0 || strcasecmp(val, "disabled") == 0) {
+        *out = TP_TOP_EDGE_NONE;
+        return true;
+    }
+    if (strcasecmp(val, "seek") == 0 || strcasecmp(val, "media_seek") == 0) {
+        *out = TP_TOP_EDGE_SEEK;
+        return true;
+    }
+    return false;
+}
+
 static void apply_kv(struct tp_config *cfg, const char *path, int lineno,
                      const char *key, const char *val) {
     bool ok = false;
@@ -160,6 +177,8 @@ static void apply_kv(struct tp_config *cfg, const char *path, int lineno,
         ok = parse_bool(val, &cfg->enable_right_edge);
     } else if (strcmp(key, "enable_left_edge") == 0) {
         ok = parse_bool(val, &cfg->enable_left_edge);
+    } else if (strcmp(key, "enable_top_edge") == 0) {
+        ok = parse_bool(val, &cfg->enable_top_edge);
     } else if (strcmp(key, "enable_top_left") == 0) {
         ok = parse_bool(val, &cfg->enable_top_left);
     } else if (strcmp(key, "enable_top_right") == 0) {
@@ -170,10 +189,14 @@ static void apply_kv(struct tp_config *cfg, const char *path, int lineno,
         ok = parse_bool(val, &cfg->enable_audio);
     } else if (strcmp(key, "enable_brightness") == 0) {
         ok = parse_bool(val, &cfg->enable_brightness);
+    } else if (strcmp(key, "enable_media") == 0) {
+        ok = parse_bool(val, &cfg->enable_media);
     } else if (strcmp(key, "right_edge_action") == 0) {
         ok = parse_edge_action(val, &cfg->right_edge_action);
     } else if (strcmp(key, "left_edge_action") == 0) {
         ok = parse_edge_action(val, &cfg->left_edge_action);
+    } else if (strcmp(key, "top_edge_action") == 0) {
+        ok = parse_top_edge_action(val, &cfg->top_edge_action);
     } else if (strcmp(key, "top_left_action") == 0) {
         ok = parse_corner_action(val, &cfg->top_left_action);
     } else if (strcmp(key, "top_right_action") == 0) {
@@ -184,8 +207,12 @@ static void apply_kv(struct tp_config *cfg, const char *path, int lineno,
         ok = parse_int_range(val, 10, 150, &cfg->volume_max_pct);
     } else if (strcmp(key, "unmute_on_volume_slide") == 0) {
         ok = parse_bool(val, &cfg->unmute_on_volume_slide);
+    } else if (strcmp(key, "media_seek_seconds") == 0) {
+        ok = parse_int_range(val, 10, 600, &cfg->seek_range_sec);
     } else if (strcmp(key, "side_edge_width") == 0) {
         ok = parse_double_range(val, 0.02, 0.35, &cfg->side_edge_frac);
+    } else if (strcmp(key, "top_edge_height") == 0) {
+        ok = parse_double_range(val, 0.05, 0.35, &cfg->top_edge_frac);
     } else if (strcmp(key, "corner_width") == 0) {
         ok = parse_double_range(val, 0.05, 0.35, &cfg->corner_x_frac);
     } else if (strcmp(key, "corner_height") == 0) {
@@ -296,27 +323,39 @@ const char *tp_corner_action_name(enum tp_corner_action a) {
     }
 }
 
+const char *tp_top_edge_action_name(enum tp_top_edge_action a) {
+    switch (a) {
+    case TP_TOP_EDGE_SEEK: return "seek";
+    default:               return "none";
+    }
+}
+
 void tp_config_print(const struct tp_config *cfg, const char *source_path) {
     printf("# Active touchpad-edges configuration (source: %s)\n",
            (source_path && source_path[0]) ? source_path : "built-in defaults");
     printf("[modules]\n");
     printf("enable_right_edge = %s\n", cfg->enable_right_edge ? "true" : "false");
     printf("enable_left_edge  = %s\n", cfg->enable_left_edge  ? "true" : "false");
+    printf("enable_top_edge   = %s\n", cfg->enable_top_edge   ? "true" : "false");
     printf("enable_top_left   = %s\n", cfg->enable_top_left   ? "true" : "false");
     printf("enable_top_right  = %s\n", cfg->enable_top_right  ? "true" : "false");
     printf("enable_osd        = %s\n", cfg->enable_osd        ? "true" : "false");
     printf("enable_audio      = %s\n", cfg->enable_audio      ? "true" : "false");
     printf("enable_brightness = %s\n", cfg->enable_brightness ? "true" : "false");
+    printf("enable_media      = %s\n", cfg->enable_media      ? "true" : "false");
     printf("\n[actions]\n");
     printf("right_edge_action      = %s\n", tp_edge_action_name(cfg->right_edge_action));
     printf("left_edge_action       = %s\n", tp_edge_action_name(cfg->left_edge_action));
+    printf("top_edge_action        = %s\n", tp_top_edge_action_name(cfg->top_edge_action));
     printf("top_left_action        = %s\n", tp_corner_action_name(cfg->top_left_action));
     printf("top_right_action       = %s\n", tp_corner_action_name(cfg->top_right_action));
     printf("brightness_min_percent = %d\n", cfg->brightness_min_pct);
     printf("volume_max_percent     = %d\n", cfg->volume_max_pct);
     printf("unmute_on_volume_slide = %s\n", cfg->unmute_on_volume_slide ? "true" : "false");
+    printf("media_seek_seconds     = %d\n", cfg->seek_range_sec);
     printf("\n[geometry]\n");
     printf("side_edge_width = %.3f\n", cfg->side_edge_frac);
+    printf("top_edge_height = %.3f\n", cfg->top_edge_frac);
     printf("corner_width    = %.3f\n", cfg->corner_x_frac);
     printf("corner_height   = %.3f\n", cfg->corner_y_frac);
     printf("rail_margin     = %.3f\n", cfg->rail_margin_frac);

@@ -16,6 +16,7 @@ BarWidget {
   property bool daemonRunning: true
   property bool rightEdgeEnabled: true
   property bool leftEdgeEnabled: true
+  property bool topEdgeEnabled: true
   property bool topLeftEnabled: true
   property bool topRightEnabled: true
   property bool osdEnabled: true
@@ -79,6 +80,7 @@ BarWidget {
           else if (k === "running") root.daemonRunning = (v === "1")
           else if (k === "enable_right_edge") root.rightEdgeEnabled = (v === "true" || v === "1" || v === "on")
           else if (k === "enable_left_edge") root.leftEdgeEnabled = (v === "true" || v === "1" || v === "on")
+          else if (k === "enable_top_edge") root.topEdgeEnabled = (v === "true" || v === "1" || v === "on")
           else if (k === "enable_top_left") root.topLeftEnabled = (v === "true" || v === "1" || v === "on")
           else if (k === "enable_top_right") root.topRightEnabled = (v === "true" || v === "1" || v === "on")
           else if (k === "enable_osd") root.osdEnabled = (v === "true" || v === "1" || v === "on")
@@ -209,6 +211,21 @@ BarWidget {
           Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
         }
 
+        // Top Edge Rail (Media Seek)
+        Rectangle {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.leftMargin: Style.space(36)
+          anchors.rightMargin: Style.space(36)
+          anchors.top: parent.top
+          anchors.topMargin: Style.space(8)
+          height: Style.space(5)
+          radius: Style.space(3)
+          color: Commons.Color.accent
+          opacity: (root.daemonRunning && root.topEdgeEnabled) ? 0.9 : 0.12
+          Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+        }
+
         // Top-Left Corner
         Rectangle {
           anchors.left: parent.left
@@ -320,6 +337,19 @@ BarWidget {
             var prev = root.leftEdgeEnabled
             root.leftEdgeEnabled = !prev
             root.toggleBoolKey("enable_left_edge", prev)
+          }
+        }
+
+        Toggle {
+          width: parent.width
+          label: strings.t("zone.top.label")
+          description: strings.t("zone.top.desc")
+          checked: root.topEdgeEnabled
+          foreground: Commons.Color.popups.text
+          onClicked: {
+            var prev = root.topEdgeEnabled
+            root.topEdgeEnabled = !prev
+            root.toggleBoolKey("enable_top_edge", prev)
           }
         }
 

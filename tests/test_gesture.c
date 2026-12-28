@@ -10,6 +10,9 @@ struct mock_ctx {
     int vol_calls, last_vol;
     bool last_unmute;
     int bright_calls, last_bright;
+    int seek_calls;
+    int64_t total_seek_us;
+    int64_t last_seek_us;
     int mute_calls;
     int playpause_calls;
 };
@@ -32,6 +35,13 @@ static void mock_bright(int pct, int64_t t, void *ctx) {
     (void)t;
     struct mock_ctx *m = (struct mock_ctx *)ctx;
     m->bright_calls++; m->last_bright = pct;
+}
+static void mock_seek(int64_t delta_us, int64_t t, void *ctx) {
+    (void)t;
+    struct mock_ctx *m = (struct mock_ctx *)ctx;
+    m->seek_calls++;
+    m->last_seek_us = delta_us;
+    m->total_seek_us += delta_us;
 }
 static void mock_mute(int64_t t, void *ctx) { (void)t; ((struct mock_ctx *)ctx)->mute_calls++; }
 static void mock_pp(int64_t t, void *ctx)   { (void)t; ((struct mock_ctx *)ctx)->playpause_calls++; }
@@ -72,8 +82,8 @@ int main(void) {
 
     struct tp_callbacks cb = {
         .forward = mock_forward, .set_volume = mock_vol,
-        .set_brightness = mock_bright, .toggle_mute = mock_mute,
-        .play_pause = mock_pp, .ctx = &m,
+        .set_brightness = mock_bright, .seek_media = mock_seek,
+        .toggle_mute = mock_mute, .play_pause = mock_pp, .ctx = &m,
     };
 
     /* 1. Center touch passes straight through */
@@ -212,14 +222,59 @@ int main(void) {
     struct tp_config file_cfg;
     assert(tp_config_load_file(&file_cfg, "config/config.conf") == true);
     assert(file_cfg.enable_right_edge == true);
+    assert(file_cfg.enable_top_edge == true);
     assert(file_cfg.right_edge_action == TP_EDGE_VOLUME);
     assert(file_cfg.left_edge_action == TP_EDGE_BRIGHTNESS);
+    assert(file_cfg.top_edge_action == TP_TOP_EDGE_SEEK);
     assert(file_cfg.top_left_action == TP_CORNER_PLAY_PAUSE);
     assert(file_cfg.top_right_action == TP_CORNER_MUTE);
+    assert(file_cfg.seek_range_sec == 90);
     assert(file_cfg.device_vendor == 0 && file_cfg.device_product == 0);
     assert(strcmp(file_cfg.backlight_dev, "auto") == 0);
 
-    /* 13. 40,000-frame fuzz stress test under ASan/UBSan */
+    /* 13. Top edge horizontal slide seeks forward & backward (zero forwarded events) */
+    tp_state_apply_config(&st, &file_cfg);
+    memset(&m, 0, sizeof(m));
+    touch_down(&st, 0, 28, 1200, 150, 4400);
+    touch_move(&st, 0, 1320, 150, 4420);
+    touch_move(&st, 0, 2000, 150, 4450);
+    touch_move(&st, 0, 2400, 150, 4480);
+    touch_up(&st, 0, 4500);
+    assert(m.seek_calls >= 2);
+    assert(m.total_seek_us > 0);
+    assert(m.forwarded_events == 0);
+    assert(st.mode == TP_MODE_IDLE);
+
+    memset(&m, 0, sizeof(m));
+    touch_down(&st, 0, 29, 2400, 150, 4600);
+    touch_move(&st, 0, 2250, 150, 4620);
+    touch_move(&st, 0, 1600, 150, 4650);
+    touch_up(&st, 0, 4670);
+    assert(m.seek_calls >= 2);
+    assert(m.total_seek_us < 0);
+    assert(m.forwarded_events == 0);
+
+    /* 14. Downward escape from top edge -> seamless passthrough */
+    memset(&m, 0, sizeof(m));
+    touch_down(&st, 0, 30, 1900, 150, 4700);
+    touch_move(&st, 0, 1900, 400, 4720);
+    touch_up(&st, 0, 4740);
+    assert(m.seek_calls == 0);
+    assert(m.forwarded_events > 0);
+    assert(st.mode == TP_MODE_IDLE);
+
+    /* 15. Disabling top edge passes touches straight through */
+    struct tp_config no_top_cfg = file_cfg;
+    no_top_cfg.enable_top_edge = false;
+    tp_state_apply_config(&st, &no_top_cfg);
+    memset(&m, 0, sizeof(m));
+    touch_down(&st, 0, 31, 1500, 150, 4800);
+    touch_move(&st, 0, 2000, 150, 4820);
+    touch_up(&st, 0, 4840);
+    assert(m.seek_calls == 0);
+    assert(m.forwarded_events > 0);
+
+    /* 16. 40,000-frame fuzz stress test under ASan/UBSan */
     tp_state_apply_config(&st, &file_cfg);
     int64_t t = 5000;
     for (int i = 0; i < 10000; i++) {
@@ -232,6 +287,6 @@ int main(void) {
     }
     assert(st.mode == TP_MODE_IDLE);
 
-    printf("ALL 13 GESTURE & CONFIG TESTS + 40,000-FRAME ASAN/UBSAN STRESS PASSED!\n");
+    printf("ALL 16 GESTURE & CONFIG TESTS + 40,000-FRAME ASAN/UBSAN STRESS PASSED!\n");
     return 0;
 }

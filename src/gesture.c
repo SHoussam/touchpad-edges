@@ -20,6 +20,10 @@ static inline bool top_right_enabled(const struct tp_config *c) {
     return c->enable_top_right && c->top_right_action != TP_CORNER_NONE;
 }
 
+static inline bool top_edge_enabled(const struct tp_config *c) {
+    return c->enable_top_edge && c->top_edge_action != TP_TOP_EDGE_NONE;
+}
+
 void tp_state_apply_config(struct tp_state *st, const struct tp_config *cfg) {
     if (cfg) {
         st->cfg = *cfg;
@@ -32,8 +36,13 @@ void tp_state_apply_config(struct tp_state *st, const struct tp_config *cfg) {
     st->corner_x  = (int)((double)w * st->cfg.corner_x_frac);
     st->corner_y  = (int)((double)h * st->cfg.corner_y_frac);
     st->side_edge = (int)((double)w * st->cfg.side_edge_frac);
+    st->top_edge  = (int)((double)h * st->cfg.top_edge_frac);
     st->rail_top  = (double)st->min_y + (double)h * st->cfg.rail_margin_frac;
     st->rail_bot  = (double)st->max_y - (double)h * st->cfg.rail_margin_frac;
+
+    double rail_w = (double)w * (1.0 - 2.0 * st->cfg.corner_x_frac);
+    if (rail_w < 1.0) rail_w = (w > 0) ? (double)w : 1.0;
+    st->seek_sec_per_unit = (double)st->cfg.seek_range_sec / rail_w;
 }
 
 void tp_state_init(struct tp_state *st, int min_x, int max_x, int min_y, int max_y,
@@ -84,6 +93,9 @@ enum tp_zone tp_classify_zone(const struct tp_state *st, int x, int y) {
     if (rx >= w - st->side_edge && right_edge_enabled(&st->cfg)) {
         return TP_ZONE_RIGHT_EDGE;
     }
+    if (ry <= st->top_edge && top_edge_enabled(&st->cfg)) {
+        return TP_ZONE_TOP_EDGE;
+    }
     return TP_ZONE_CENTER;
 }
 
@@ -93,6 +105,7 @@ const char *tp_zone_name(enum tp_zone z) {
     case TP_ZONE_TOP_RIGHT:  return "TOP_RIGHT ";
     case TP_ZONE_LEFT_EDGE:  return "LEFT_EDGE ";
     case TP_ZONE_RIGHT_EDGE: return "RIGHT_EDGE";
+    case TP_ZONE_TOP_EDGE:   return "TOP_EDGE  ";
     default:                 return "CENTER    ";
     }
 }
@@ -239,6 +252,8 @@ static void handle_syn_dropped(struct tp_state *st) {
     st->btn_left = false;
     st->frame_len = 0;
     st->pending_len = 0;
+    st->pending_seek_us = 0;
+    st->pending_is_seek = false;
     st->pending_dirty = false;
     st->mode = TP_MODE_IDLE;
 }
@@ -258,6 +273,7 @@ static void start_edge_slide(struct tp_state *st, enum tp_edge_action act, int c
     st->uinput_desynced = true;
     st->smooth_y = (double)cur_y;
     st->last_sent_pct = -1;
+    st->pending_is_seek = false;
 
     if (act == TP_EDGE_VOLUME) {
         st->mode = TP_MODE_VOL_SLIDE;
@@ -274,9 +290,50 @@ static void start_edge_slide(struct tp_state *st, enum tp_edge_action act, int c
     tp_flush_slider(st, t_ms, true);
 }
 
+static void start_top_slide(struct tp_state *st, int cur_x, int64_t t_ms) {
+    st->pending_len = 0;
+    st->uinput_desynced = true;
+    st->mode = TP_MODE_SEEK_SLIDE;
+    st->smooth_x = (double)cur_x;
+    st->seek_anchor_x = (double)st->start_x;
+    st->need_unmute = false;
+    st->pending_is_vol = false;
+    st->pending_is_seek = true;
+
+    double dx_units = st->smooth_x - st->seek_anchor_x;
+    int64_t delta_us = (int64_t)(dx_units * st->seek_sec_per_unit * 1000000.0);
+    if (delta_us != 0) {
+        st->pending_seek_us = delta_us;
+        st->seek_anchor_x = st->smooth_x;
+        st->pending_dirty = true;
+        tp_flush_slider(st, t_ms, true);
+    } else {
+        st->pending_seek_us = 0;
+        st->pending_dirty = false;
+    }
+}
+
 void tp_flush_slider(struct tp_state *st, int64_t now_ms, bool force) {
     if (!st->pending_dirty) return;
-    if (!force && (now_ms - st->last_send_ms) < (int64_t)st->cfg.update_min_ms) return;
+    int64_t min_interval = (int64_t)st->cfg.update_min_ms;
+    if (st->pending_is_seek && min_interval < 50) {
+        min_interval = 50;
+    }
+    if (!force && (now_ms - st->last_send_ms) < min_interval) return;
+
+    if (st->pending_is_seek) {
+        int64_t delta_us = st->pending_seek_us;
+        st->pending_dirty = false;
+        st->pending_seek_us = 0;
+        if (delta_us == 0) return;
+
+        st->last_send_ms = now_ms;
+        if (st->debug) {
+            fprintf(stderr, "[touchpad-edges] seek -> %+.2fs\n", (double)delta_us / 1000000.0);
+        }
+        if (st->cb.seek_media) st->cb.seek_media(delta_us, now_ms, st->cb.ctx);
+        return;
+    }
 
     int pct = st->pending_pct;
     st->pending_dirty = false;
@@ -381,6 +438,8 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
             dx >= st->cfg.inward_escape && adx > ady) inward = true;
         if ((st->start_zone == TP_ZONE_RIGHT_EDGE || st->start_zone == TP_ZONE_TOP_RIGHT) &&
             dx <= -st->cfg.inward_escape && adx > ady) inward = true;
+        if (st->start_zone == TP_ZONE_TOP_EDGE &&
+            dy >= st->cfg.inward_escape && ady > adx) inward = true;
 
         bool dwell_timeout = ((t_ms - st->start_ms) >= (int64_t)st->cfg.pending_max_ms &&
                               st->start_zone != TP_ZONE_TOP_LEFT &&
@@ -407,6 +466,14 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
             start_edge_slide(st, st->cfg.left_edge_action, cur_y, t_ms);
             break;
         }
+
+        /* Lock into Top Edge Horizontal Media Seek Slider (if enabled) */
+        if (st->start_zone == TP_ZONE_TOP_EDGE &&
+            top_edge_enabled(&st->cfg) &&
+            adx >= st->cfg.slide_start_y && adx * 100 >= ady * 110) {
+            start_top_slide(st, cur_x, t_ms);
+            break;
+        }
         break;
     }
 
@@ -431,6 +498,33 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
         if (pct != st->last_sent_pct) {
             st->pending_pct = pct;
             st->pending_is_vol = (st->mode == TP_MODE_VOL_SLIDE);
+            st->pending_is_seek = false;
+            st->pending_dirty = true;
+            tp_flush_slider(st, t_ms, false);
+        }
+        break;
+    }
+
+    case TP_MODE_SEEK_SLIDE: {
+        st->uinput_desynced = true;
+        if (active == 0) {
+            tp_flush_slider(st, t_ms, true);
+            st->mode = TP_MODE_IDLE;
+            break;
+        }
+        int s = (st->primary_slot >= 0 && st->slot_active[st->primary_slot])
+                    ? st->primary_slot : first_slot;
+        if (s < 0) break;
+
+        double alpha = st->cfg.ema_alpha;
+        st->smooth_x = st->smooth_x * (1.0 - alpha) + (double)st->slot_x[s] * alpha;
+        double dx_units = st->smooth_x - st->seek_anchor_x;
+        int64_t delta_us = (int64_t)(dx_units * st->seek_sec_per_unit * 1000000.0);
+
+        if (delta_us >= 100000 || delta_us <= -100000) {
+            st->pending_seek_us += delta_us;
+            st->seek_anchor_x = st->smooth_x;
+            st->pending_is_seek = true;
             st->pending_dirty = true;
             tp_flush_slider(st, t_ms, false);
         }

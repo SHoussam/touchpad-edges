@@ -14,6 +14,8 @@
   "zone.right.desc": "Slide 0–100% Volume",
   "zone.left.label": "Left Edge",
   "zone.left.desc": "Slide 1–100% Brightness",
+  "zone.top.label": "Top Edge",
+  "zone.top.desc": "Slide to Seek media position",
   "zone.tl.label": "Top-Left Corner",
   "zone.tl.desc": "Tap to Play / Pause media",
   "zone.tr.label": "Top-Right Corner",

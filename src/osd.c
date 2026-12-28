@@ -111,18 +111,24 @@ const char *osd_socket_path(void) {
     return g_sock_path[0] ? g_sock_path : "pending";
 }
 
-void osd_show(const char *icon, int pct, int64_t now_ms) {
+void osd_show_text(const char *icon, int pct, const char *text, int64_t now_ms) {
     if (!g_osd_enabled) return;
     if (pct < 0) pct = 0;
     if (pct > 150) pct = 150;
     char buf[256];
     int n = snprintf(buf, sizeof(buf),
         "osd\x1fshow\x1f{\"icon\":\"%s\",\"message\":\"\",\"value\":\"%d\","
-        "\"progressText\":\"%d%%\",\"max\":\"100\",\"duration\":\"850\"}\x1e",
-        icon, pct, pct);
+        "\"progressText\":\"%s\",\"max\":\"100\",\"duration\":\"850\"}\x1e",
+        icon, pct, (text && text[0]) ? text : "");
     if (n > 0 && (size_t)n < sizeof(buf)) {
         send_ipc(buf, (size_t)n, now_ms);
     }
+}
+
+void osd_show(const char *icon, int pct, int64_t now_ms) {
+    char txt[16];
+    snprintf(txt, sizeof(txt), "%d%%", pct);
+    osd_show_text(icon, pct, txt, now_ms);
 }
 
 void osd_media_play_pause(int64_t now_ms) {

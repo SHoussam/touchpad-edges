@@ -51,7 +51,8 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=input
 
 echo "==> Enabling and starting touchpad-edges.service..."
-systemctl --user enable --now touchpad-edges.service
+systemctl --user enable touchpad-edges.service
+systemctl --user restart touchpad-edges.service
 
 if [[ -d "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy" ]] || command -v omarchy >/dev/null 2>&1; then
   echo "==> Installing Omarchy shell plugin ($PLUGIN_ID)..."

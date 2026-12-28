@@ -29,9 +29,9 @@ Designed around the `ELAN0524:00 04F3:3215` Precision Touchpad (`123.0 × 74.7 m
 
 ```text
 +---------------+-----------------------------------+---------------+
-|  TOP-LEFT     |                                   |  TOP-RIGHT    |
-|  Tap: Play/   |                                   |  Tap: Mute    |
-|       Pause   |                                   |       Toggle  |
+|  TOP-LEFT     |            TOP EDGE               |  TOP-RIGHT    |
+|  Tap: Play/   |         (~13.4 mm)                |  Tap: Mute    |
+|       Pause   |      Slide: Media Seek            |       Toggle  |
 + - - - - - - - +          NORMAL TOUCHPAD          + - - - - - - - +
 |  LEFT EDGE    |                                   |  RIGHT EDGE   |
 |  (~17 mm)     |   1–5 finger cursor, clicks,      |  (~17 mm)     |
@@ -45,11 +45,12 @@ Designed around the `ELAN0524:00 04F3:3215` Precision Touchpad (`123.0 × 74.7 m
 |---|---|---|
 | **Right edge slide** | Right ~17.2 mm strip (full height) | Dynamic **0–100% Volume** mapped directly to vertical rail height (~6 mm top/bottom margins) |
 | **Left edge slide** | Left ~17.2 mm strip (full height) | Dynamic **1–100% Brightness** mapped directly to vertical rail height (floors at 1% so the screen never blacks out) |
+| **Top edge slide** | Top ~13.4 mm strip (between corners) | Horizontal **Media Seek** (`MPRIS2`) — slide right to seek forward, left to scrub backward |
 | **Top-Left quick tap** | Top-left ~21.5 × 20.2 mm | Instant **Media Play / Pause** |
 | **Top-Right quick tap** | Top-right ~21.5 × 20.2 mm | Instant **Audio Mute Toggle** |
 
 ### Built-In Escape Hatches
-- **Move inward horizontally** from an edge → seamlessly switches to normal cursor movement.
+- **Move inward horizontally** (or **downward** from the top edge) → seamlessly switches to normal cursor movement.
 - **Place a 2nd finger** or **click physically** → immediately flushes buffered events to normal passthrough so multi-finger gestures and clicks never feel blocked.
 - **Start in the center** and drag across an edge → stays in normal passthrough until all fingers lift.
 - **Daemon stopped or crashed** → Linux kernel immediately releases `EVIOCGRAB` and restores direct physical touchpad input.
@@ -58,13 +59,14 @@ Designed around the `ELAN0524:00 04F3:3215` Precision Touchpad (`123.0 × 74.7 m
 
 ## Architecture & Performance
 
-Instead of shelling out to `wpctl`, `brightnessctl`, or `omarchy-osd` on every touch frame, `touchpad-edges` spawns **zero subprocesses** and talks directly over persistent in-process sockets:
+Instead of shelling out to `wpctl`, `brightnessctl`, `playerctl`, or `omarchy-osd` on every touch frame, `touchpad-edges` spawns **zero subprocesses** and talks directly over persistent in-process sockets:
 
 | Subsystem | Implementation | Typical Latency |
 |---|---|---|
 | **Input Intercept & Clone** | `evdev` (`EVIOCGRAB`) + 1:1 `/dev/uinput` (`BUS_VIRTUAL`) passthrough with MT Type B state resync | ~5 µs |
 | **Volume & Mute** | Persistent `libpulse` (`pa_threaded_mainloop`) connection to PipeWire-Pulse | ~0.2 ms |
 | **Display Brightness** | Persistent `sd-bus` (`NO_REPLY_EXPECTED`) calls to `org.freedesktop.login1.Session.SetBrightness` | ~0.4 ms |
+| **Media Seek** | Persistent session `sd-bus` (`NO_REPLY_EXPECTED`) calls to `org.mpris.MediaPlayer2.Player.Seek` | ~0.3 ms |
 | **OSD & Play/Pause** | Direct `AF_UNIX` socket IPC to `$XDG_RUNTIME_DIR/omarchy-shell-*.sock` (5 ms hard timeout) | ~0.76 ms |
 
 ### Memory Safety & Live Benchmarks (2h 42m Soak)

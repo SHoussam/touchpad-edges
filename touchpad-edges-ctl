@@ -40,6 +40,7 @@ ensure_config_file() {
 [modules]
 enable_right_edge = true
 enable_left_edge  = true
+enable_top_edge   = true
 enable_top_left   = true
 enable_top_right  = true
 enable_osd        = true
@@ -93,6 +94,7 @@ case "$cmd" in
     printf 'running=%d\n' "$running"
     printf 'enable_right_edge=%s\n' "$(read_key enable_right_edge true)"
     printf 'enable_left_edge=%s\n' "$(read_key enable_left_edge true)"
+    printf 'enable_top_edge=%s\n' "$(read_key enable_top_edge true)"
     printf 'enable_top_left=%s\n' "$(read_key enable_top_left true)"
     printf 'enable_top_right=%s\n' "$(read_key enable_top_right true)"
     printf 'enable_osd=%s\n' "$(read_key enable_osd true)"
@@ -119,7 +121,7 @@ case "$cmd" in
     key="${2:-}"
     val="${3:-}"
     case "$key" in
-      enable_right_edge|enable_left_edge|enable_top_left|enable_top_right|enable_osd)
+      enable_right_edge|enable_left_edge|enable_top_edge|enable_top_left|enable_top_right|enable_osd)
         [[ "$val" == "true" || "$val" == "false" ]] || exit 1
         ;;
       side_edge_width)
