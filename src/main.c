@@ -61,6 +61,11 @@ static void cb_set_brightness(int pct, int64_t t_ms, void *ctx) {
     bright_set_percent(pct, t_ms);
 }
 
+static bool cb_can_seek_media(void *ctx) {
+    (void)ctx;
+    return media_has_seekable_player();
+}
+
 static void cb_seek_media(int64_t delta_us, int64_t t_ms, void *ctx) {
     (void)ctx;
     media_seek(delta_us, t_ms);
@@ -249,7 +254,7 @@ int main(int argc, char **argv) {
 
     if (cfg.enable_audio)      (void)audio_init();
     if (cfg.enable_brightness) (void)bright_init(cfg.backlight_dev);
-    if (cfg.enable_media)      (void)media_init();
+    if (cfg.enable_media)      (void)media_init(cfg.seek_range_sec);
     osd_init(cfg.enable_osd);
 
     usleep(100000);
@@ -270,6 +275,7 @@ int main(int argc, char **argv) {
         .forward        = cb_forward,
         .set_volume     = cb_set_volume,
         .set_brightness = cb_set_brightness,
+        .can_seek_media = cb_can_seek_media,
         .seek_media     = cb_seek_media,
         .toggle_mute    = cb_toggle_mute,
         .play_pause     = cb_play_pause,
@@ -296,6 +302,7 @@ int main(int argc, char **argv) {
             struct tp_config new_cfg;
             bool reloaded = tp_config_load_file(&new_cfg, cfg_path);
             tp_state_apply_config(&st, &new_cfg);
+            media_set_seek_range(new_cfg.seek_range_sec);
             osd_set_enabled(new_cfg.enable_osd);
             fprintf(stderr,
                     "touchpad-edges: reloaded %s (L:%s R:%s T:%s TL:%s TR:%s OSD:%s)\n",
@@ -336,7 +343,17 @@ int main(int argc, char **argv) {
             nfds++;
         }
 
-        int timeout_ms = st.pending_dirty ? st.cfg.update_min_ms : -1;
+        int timeout_ms = -1;
+        if (st.pending_dirty) {
+            timeout_ms = st.cfg.update_min_ms;
+            if (st.pending_is_seek && timeout_ms < 50) {
+                timeout_ms = 50;
+            }
+        }
+        int media_tmo = media_poll_timeout_ms(now_ms());
+        if (media_tmo >= 0 && (timeout_ms < 0 || media_tmo < timeout_ms)) {
+            timeout_ms = media_tmo;
+        }
         int pr = poll(pfds, nfds, timeout_ms);
         if (pr < 0) {
             if (errno == EINTR) continue;
@@ -345,6 +362,7 @@ int main(int argc, char **argv) {
 
         if (pr > 0 && (pfds[0].revents & POLLIN)) {
             int64_t t_ms = now_ms();
+            media_maybe_reconnect(t_ms);
             for (;;) {
                 if (g_stop) break;
                 ssize_t n = read(src_fd, evbuf, sizeof(evbuf));
@@ -371,8 +389,8 @@ int main(int argc, char **argv) {
         if (bright_idx >= 0 && pfds[bright_idx].revents != 0) {
             bright_on_poll(pfds[bright_idx].revents);
         }
-        if (media_idx >= 0 && pfds[media_idx].revents != 0) {
-            media_on_poll(pfds[media_idx].revents);
+        if (media_idx >= 0 && (pfds[media_idx].revents != 0 || (pr == 0 && media_tmo >= 0))) {
+            media_on_poll(pfds[media_idx].revents, now_ms());
         }
 
         if (st.pending_dirty) {

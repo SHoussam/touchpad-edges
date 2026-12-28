@@ -30,6 +30,7 @@ struct tp_callbacks {
     void (*forward)(const struct input_event *evs, size_t count, void *ctx);
     void (*set_volume)(int pct, bool ensure_unmute, int64_t now_ms, void *ctx);
     void (*set_brightness)(int pct, int64_t now_ms, void *ctx);
+    bool (*can_seek_media)(void *ctx);
     void (*seek_media)(int64_t delta_us, int64_t now_ms, void *ctx);
     void (*toggle_mute)(int64_t now_ms, void *ctx);
     void (*play_pause)(int64_t now_ms, void *ctx);

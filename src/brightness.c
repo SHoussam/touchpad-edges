@@ -11,6 +11,7 @@
 #include <systemd/sd-bus.h>
 
 struct bright_ctrl {
+    bool enabled;
     sd_bus *bus;
     uint32_t max_val;
     int64_t last_reconnect_ms;
@@ -18,6 +19,7 @@ struct bright_ctrl {
 };
 
 static struct bright_ctrl g_bright = {
+    .enabled = false,
     .bus = NULL,
     .max_val = 19200,
     .last_reconnect_ms = -TP_BUS_RECONNECT_MS,
@@ -40,7 +42,8 @@ static void detect_backlight_device(char *out, size_t out_sz) {
     int best_rank = -1;
     while ((ent = readdir(dir)) != NULL) {
         if (ent->d_name[0] == '.') continue;
-        if (strlen(ent->d_name) >= out_sz) continue;
+        size_t len = strlen(ent->d_name);
+        if (len >= out_sz) continue;
 
         /* Prefer native GPU/panel backlights over generic ACPI fallbacks */
         int rank = 1;
@@ -55,13 +58,14 @@ static void detect_backlight_device(char *out, size_t out_sz) {
 
         if (rank > best_rank) {
             best_rank = rank;
-            snprintf(out, out_sz, "%s", ent->d_name);
+            memcpy(out, ent->d_name, len + 1);
         }
     }
     closedir(dir);
 }
 
 bool bright_init(const char *backlight_dev) {
+    g_bright.enabled = true;
     if (backlight_dev && backlight_dev[0] && strcasecmp(backlight_dev, "auto") != 0) {
         snprintf(g_bright.dev_name, sizeof(g_bright.dev_name), "%s", backlight_dev);
     } else {
@@ -92,6 +96,7 @@ bool bright_init(const char *backlight_dev) {
 }
 
 void bright_shutdown(void) {
+    g_bright.enabled = false;
     drop_bus();
 }
 
@@ -128,6 +133,7 @@ void bright_on_poll(short revents) {
 }
 
 void bright_set_percent(int pct, int64_t now_ms) {
+    if (!g_bright.enabled) return;
     if (pct < 1) pct = 1;
     if (pct > 100) pct = 100;
 

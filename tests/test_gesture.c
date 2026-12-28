@@ -13,6 +13,7 @@ struct mock_ctx {
     int seek_calls;
     int64_t total_seek_us;
     int64_t last_seek_us;
+    bool media_available;
     int mute_calls;
     int playpause_calls;
 };
@@ -35,6 +36,9 @@ static void mock_bright(int pct, int64_t t, void *ctx) {
     (void)t;
     struct mock_ctx *m = (struct mock_ctx *)ctx;
     m->bright_calls++; m->last_bright = pct;
+}
+static bool mock_can_seek(void *ctx) {
+    return ((struct mock_ctx *)ctx)->media_available;
 }
 static void mock_seek(int64_t delta_us, int64_t t, void *ctx) {
     (void)t;
@@ -82,8 +86,9 @@ int main(void) {
 
     struct tp_callbacks cb = {
         .forward = mock_forward, .set_volume = mock_vol,
-        .set_brightness = mock_bright, .seek_media = mock_seek,
-        .toggle_mute = mock_mute, .play_pause = mock_pp, .ctx = &m,
+        .set_brightness = mock_bright, .can_seek_media = mock_can_seek,
+        .seek_media = mock_seek, .toggle_mute = mock_mute,
+        .play_pause = mock_pp, .ctx = &m,
     };
 
     /* 1. Center touch passes straight through */
@@ -235,6 +240,7 @@ int main(void) {
     /* 13. Top edge horizontal slide seeks forward & backward (zero forwarded events) */
     tp_state_apply_config(&st, &file_cfg);
     memset(&m, 0, sizeof(m));
+    m.media_available = true;
     touch_down(&st, 0, 28, 1200, 150, 4400);
     touch_move(&st, 0, 1320, 150, 4420);
     touch_move(&st, 0, 2000, 150, 4450);
@@ -246,6 +252,7 @@ int main(void) {
     assert(st.mode == TP_MODE_IDLE);
 
     memset(&m, 0, sizeof(m));
+    m.media_available = true;
     touch_down(&st, 0, 29, 2400, 150, 4600);
     touch_move(&st, 0, 2250, 150, 4620);
     touch_move(&st, 0, 1600, 150, 4650);
@@ -256,6 +263,7 @@ int main(void) {
 
     /* 14. Downward escape from top edge -> seamless passthrough */
     memset(&m, 0, sizeof(m));
+    m.media_available = true;
     touch_down(&st, 0, 30, 1900, 150, 4700);
     touch_move(&st, 0, 1900, 400, 4720);
     touch_up(&st, 0, 4740);
@@ -268,16 +276,39 @@ int main(void) {
     no_top_cfg.enable_top_edge = false;
     tp_state_apply_config(&st, &no_top_cfg);
     memset(&m, 0, sizeof(m));
+    m.media_available = true;
     touch_down(&st, 0, 31, 1500, 150, 4800);
     touch_move(&st, 0, 2000, 150, 4820);
     touch_up(&st, 0, 4840);
     assert(m.seek_calls == 0);
     assert(m.forwarded_events > 0);
 
-    /* 16. 40,000-frame fuzz stress test under ASan/UBSan */
+    /* 16. Auto-bypass when no seekable media player is open (zero dead zone, corners intact) */
+    tp_state_apply_config(&st, &file_cfg);
+    memset(&m, 0, sizeof(m));
+    m.media_available = false;
+    touch_down(&st, 0, 32, 1200, 150, 4860);
+    touch_move(&st, 0, 2200, 150, 4880);
+    touch_up(&st, 0, 4900);
+    assert(m.seek_calls == 0);
+    assert(m.forwarded_events > 0);
+    assert(st.mode == TP_MODE_IDLE);
+
+    /* Top-left & top-right corners must still work even when no seekable player is open */
+    memset(&m, 0, sizeof(m));
+    m.media_available = false;
+    touch_down(&st, 0, 33, 200, 200, 4920);
+    touch_up(&st, 0, 4950);
+    assert(m.playpause_calls == 1 && m.forwarded_events == 0);
+    touch_down(&st, 0, 34, 3700, 200, 4960);
+    touch_up(&st, 0, 4990);
+    assert(m.mute_calls == 1 && m.forwarded_events == 0);
+
+    /* 17. 40,000-frame fuzz stress test under ASan/UBSan (including dynamic media availability) */
     tp_state_apply_config(&st, &file_cfg);
     int64_t t = 5000;
     for (int i = 0; i < 10000; i++) {
+        m.media_available = ((i % 2) == 0);
         int x = (i * 997) % 3865;
         int y = (i * 613) % 2348;
         touch_down(&st, 0, 100 + i, x, y, t); t += 10;
@@ -287,6 +318,6 @@ int main(void) {
     }
     assert(st.mode == TP_MODE_IDLE);
 
-    printf("ALL 16 GESTURE & CONFIG TESTS + 40,000-FRAME ASAN/UBSAN STRESS PASSED!\n");
+    printf("ALL 17 GESTURE & CONFIG TESTS + 40,000-FRAME ASAN/UBSAN STRESS PASSED!\n");
     return 0;
 }

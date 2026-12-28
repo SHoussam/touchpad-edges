@@ -36,11 +36,15 @@ install: $(TARGET)
 analyze:
 	$(CC) $(CFLAGS) -fanalyzer -fsyntax-only $(SRCS)
 
-test: tests/test_gesture.c src/gesture.c src/gesture.h src/runtime_config.c src/runtime_config.h config.h
+test: tests/test_gesture.c tests/test_media.c src/gesture.c src/gesture.h src/runtime_config.c src/runtime_config.h src/media.c src/media.h src/brightness.c src/brightness.h config.h
 	$(CC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion \
 		-fsanitize=address,undefined -I. -Isrc -o tests/test_gesture \
 		tests/test_gesture.c src/gesture.c src/runtime_config.c
 	./tests/test_gesture
+	$(CC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion \
+		-fsanitize=address,undefined $(shell pkg-config --cflags libsystemd) -I. -Isrc -o tests/test_media \
+		tests/test_media.c src/media.c src/brightness.c $(shell pkg-config --libs libsystemd)
+	./tests/test_media
 
 clean:
-	rm -f $(OBJS) $(TARGET) tests/test_gesture
+	rm -f $(OBJS) $(TARGET) tests/test_gesture tests/test_media

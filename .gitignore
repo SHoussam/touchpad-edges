@@ -2,6 +2,7 @@
 touchpad-edges
 *.o
 tests/test_gesture
+tests/test_media
 *.d
 demo/node_modules/
 demo/dist/

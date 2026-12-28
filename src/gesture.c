@@ -20,8 +20,14 @@ static inline bool top_right_enabled(const struct tp_config *c) {
     return c->enable_top_right && c->top_right_action != TP_CORNER_NONE;
 }
 
-static inline bool top_edge_enabled(const struct tp_config *c) {
-    return c->enable_top_edge && c->top_edge_action != TP_TOP_EDGE_NONE;
+static inline bool top_edge_enabled(const struct tp_state *st) {
+    if (!st->cfg.enable_top_edge || st->cfg.top_edge_action == TP_TOP_EDGE_NONE) {
+        return false;
+    }
+    if (st->cb.can_seek_media && !st->cb.can_seek_media(st->cb.ctx)) {
+        return false;
+    }
+    return true;
 }
 
 void tp_state_apply_config(struct tp_state *st, const struct tp_config *cfg) {
@@ -93,7 +99,7 @@ enum tp_zone tp_classify_zone(const struct tp_state *st, int x, int y) {
     if (rx >= w - st->side_edge && right_edge_enabled(&st->cfg)) {
         return TP_ZONE_RIGHT_EDGE;
     }
-    if (ry <= st->top_edge && top_edge_enabled(&st->cfg)) {
+    if (ry <= st->top_edge && top_edge_enabled(st)) {
         return TP_ZONE_TOP_EDGE;
     }
     return TP_ZONE_CENTER;
@@ -469,7 +475,7 @@ static void handle_syn_report(struct tp_state *st, int64_t t_ms) {
 
         /* Lock into Top Edge Horizontal Media Seek Slider (if enabled) */
         if (st->start_zone == TP_ZONE_TOP_EDGE &&
-            top_edge_enabled(&st->cfg) &&
+            top_edge_enabled(st) &&
             adx >= st->cfg.slide_start_y && adx * 100 >= ady * 110) {
             start_top_slide(st, cur_x, t_ms);
             break;
